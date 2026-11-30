@@ -932,6 +932,7 @@ class InvitationController {
         const data = this.model.getInvitationData();
         if (!data) return;
 
+        this.applyTheme(data.theme);
         this.view.render(
             data.invitation_blocks,
             data.invitation_block_answers || {},
@@ -941,6 +942,44 @@ class InvitationController {
             data.secret_santa_assignment,
             (blockId, value) => this.model.setAnswer(blockId, value)
         );
+    }
+
+    applyTheme(theme) {
+        const colors = {
+            colorwash: [theme?.color_a, theme?.color_b],
+            christmas: ['#165B33', '#BB2528'],
+            easter: ['#e9d8a6', '#b9e4c9'],
+            birthday: ['#ff6b6b', '#f7c948']
+        };
+        const kind = Object.prototype.hasOwnProperty.call(colors, theme?.kind) ? theme.kind : 'colorwash';
+        const [colorA, colorB] = kind === 'colorwash'
+            ? colors.colorwash
+            : colors[kind];
+        const validHex = color => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color);
+        const firstColor = validHex(colorA) ? colorA : '#667eea';
+        const secondColor = validHex(colorB) ? colorB : '#764ba2';
+        const gradient = `linear-gradient(135deg, ${firstColor} 0%, ${secondColor} 100%)`;
+        const [red, green, blue] = firstColor.slice(1).match(/.{2}/g).map(channel => parseInt(channel, 16));
+        document.documentElement.style.setProperty('--theme-primary', firstColor);
+        document.documentElement.style.setProperty('--theme-primary-rgb', `${red}, ${green}, ${blue}`);
+        document.documentElement.style.setProperty('--theme-secondary', secondColor);
+
+        if (kind === 'colorwash') {
+            document.documentElement.style.backgroundImage = gradient;
+            return;
+        }
+
+        const emojis = {
+            christmas: '🎄🎁🔔',
+            easter: '🐣🥚🌷',
+            birthday: '🎂🎈🎉'
+        };
+        const pattern = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="-160 -76 1280 608"><defs><pattern id="emoji" width="112" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="0" y="25" font-size="24" textLength="112" lengthAdjust="spacingAndGlyphs" transform="rotate(180 56 15)">${emojis[kind]}</text></pattern></defs><rect x="-160" y="-76" width="1280" height="608" fill="url(#emoji)" opacity=".25"/></svg>`;
+        document.documentElement.style.backgroundImage =
+            `url("data:image/svg+xml,${encodeURIComponent(pattern)}"), ${gradient}`;
+        document.documentElement.style.backgroundSize = 'cover, 100% 100%';
+        document.documentElement.style.backgroundPosition = 'center, center';
+        document.documentElement.style.backgroundRepeat = 'no-repeat';
     }
 
     setupSaveButton() {

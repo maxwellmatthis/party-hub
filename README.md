@@ -123,6 +123,16 @@ The installer provisions the following paths for a production deployment:
 | /var/www/party-hub/assets/static/ | CSS, JavaScript, images, and other static files | 750, party-hub:party-hub |
 | /usr/local/bin/party-hub | Installed application binary | 755, root:root |
 
+## Database Migrations
+
+Back up the database, then apply the migration appropriate for its current schema:
+
+```bash
+./migrations/apply.sh /var/lib/party-hub/party.db migrations/migrate_0.4.x_2026.sql
+```
+
+The script requires `sqlite3` and applies each migration in a transaction. It stops on SQL errors and rolls back an unsuccessful migration. Run migrations individually and in the order required by your database's current version.
+
 ## Environment Variables
 
 Party Hub supports the following environment variables for configuration:

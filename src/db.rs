@@ -3,6 +3,68 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 #[derive(Debug, Serialize, Deserialize)]
+pub struct InvitationTheme {
+    pub kind: String,
+    pub color_a: String,
+    pub color_b: String,
+}
+
+impl Default for InvitationTheme {
+    fn default() -> Self {
+        Self {
+            kind: "colorwash".to_string(),
+            color_a: "#667eea".to_string(),
+            color_b: "#764ba2".to_string(),
+        }
+    }
+}
+
+impl InvitationTheme {
+    pub fn is_valid(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "colorwash" | "christmas" | "easter" | "birthday"
+        ) && [self.color_a.as_str(), self.color_b.as_str()]
+            .iter()
+            .all(|color| {
+                color.len() == 7
+                    && color.starts_with('#')
+                    && color[1..]
+                        .chars()
+                        .all(|character| character.is_ascii_hexdigit())
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::InvitationTheme;
+
+    #[test]
+    fn invitation_theme_accepts_supported_kinds_and_hex_colors() {
+        for kind in ["colorwash", "christmas", "easter", "birthday"] {
+            let theme = InvitationTheme {
+                kind: kind.to_string(),
+                ..InvitationTheme::default()
+            };
+            assert!(theme.is_valid());
+        }
+
+        let invalid_color = InvitationTheme {
+            color_a: "red; background: url(x)".to_string(),
+            ..InvitationTheme::default()
+        };
+        assert!(!invalid_color.is_valid());
+
+        let invalid_kind = InvitationTheme {
+            kind: "unknown".to_string(),
+            ..InvitationTheme::default()
+        };
+        assert!(!invalid_kind.is_valid());
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Party {
     pub id: String,
     pub name: String,
@@ -16,6 +78,7 @@ pub struct Party {
     pub has_rsvp_block: bool,
     pub duration: f64,    // Duration in hours
     pub location: String, // Party location/address
+    pub theme: String,
 }
 
 impl Party {
@@ -33,12 +96,18 @@ impl Party {
             has_rsvp_block: row.get("has_rsvp_block")?,
             duration: row.get("duration")?,
             location: row.get("location")?,
+            theme: row.get("theme")?,
         })
     }
 
     // Convenience method to parse invitation_blocks as JSON
     pub fn get_invitation_blocks_json(&self) -> serde_json::Value {
         serde_json::from_str(&self.invitation_blocks).unwrap_or(serde_json::json!([]))
+    }
+
+    pub fn get_theme_json(&self) -> serde_json::Value {
+        serde_json::from_str(&self.theme)
+            .unwrap_or_else(|_| serde_json::json!(InvitationTheme::default()))
     }
 
     // Convert to JSON representation for API responses
@@ -166,7 +235,8 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
             max_guests INTEGER NOT NULL DEFAULT 0,
             has_rsvp_block BOOLEAN NOT NULL DEFAULT FALSE,
             duration REAL NOT NULL DEFAULT 0,
-            location TEXT NOT NULL DEFAULT ''
+            location TEXT NOT NULL DEFAULT '',
+            theme TEXT NOT NULL DEFAULT '{\"kind\":\"colorwash\",\"color_a\":\"#667eea\",\"color_b\":\"#764ba2\"}'
         )",
         (),
     )?;

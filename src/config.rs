@@ -28,9 +28,9 @@ pub enum MailSendType {
 impl AppConfig {
     pub fn from_env() -> Self {
         let web_assets_path =
-            env::var("WEB_ASSETS_PATH").expect("Environment variable WEB_ASSETS_PATH must be set.");
+            env::var("WEB_ASSETS_PATH").unwrap_or(String::from("."));
         let sqlite_db_path =
-            env::var("SQLITE_DB_PATH").expect("Environment variable SQLITE_DB_PATH must be set.");
+            env::var("SQLITE_DB_PATH").unwrap_or(String::from("party.db"));
         let base_url = env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
         let public_vapid_key = load_vapid_key("PUBLIC_VAPID_KEY", "PUBLIC_VAPID_KEY_PATH");
         let private_vapid_key = load_vapid_key("PRIVATE_VAPID_KEY", "PRIVATE_VAPID_KEY_PATH");
