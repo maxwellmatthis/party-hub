@@ -974,11 +974,11 @@ class InvitationController {
             easter: '🐣🥚🌷',
             birthday: '🎂🎈🎉'
         };
-        const pattern = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="-160 -76 1280 608" preserveAspectRatio="none"><defs><pattern id="emoji" width="112" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="0" y="25" font-size="24" textLength="112" lengthAdjust="spacingAndGlyphs" transform="rotate(180 56 15)">${emojis[kind]}</text></pattern></defs><rect x="-160" y="-76" width="1280" height="608" fill="url(#emoji)" opacity=".25"/></svg>`;
+        const pattern = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="-160 -76 1280 608"><defs><pattern id="emoji" width="112" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="0" y="25" font-size="24" textLength="112" lengthAdjust="spacingAndGlyphs" transform="rotate(180 56 15)">${emojis[kind]}</text></pattern></defs><rect x="-160" y="-76" width="1280" height="608" fill="url(#emoji)" opacity=".25"/></svg>`;
         document.documentElement.style.backgroundImage =
             `url("data:image/svg+xml,${encodeURIComponent(pattern)}"), ${gradient}`;
-        document.documentElement.style.backgroundSize = '100% 100%, 100% 100%';
-        document.documentElement.style.backgroundPosition = 'left top, center';
+        document.documentElement.style.backgroundSize = 'cover, 100% 100%';
+        document.documentElement.style.backgroundPosition = 'center, center';
         document.documentElement.style.backgroundRepeat = 'no-repeat';
     }
 
