@@ -46,7 +46,7 @@ async fn create_author(
     db: web::Data<Pool<SqliteConnectionManager>>,
     config: web::Data<AppConfig>,
 ) -> impl Responder {
-    if config.admin_token.chars().count() <= 10 || form.admin_token != config.admin_token {
+    if !is_valid_admin_token(&config.admin_token, &form.admin_token) {
         return HttpResponse::Unauthorized().finish();
     }
 
@@ -66,7 +66,7 @@ async fn create_author(
     };
 
     let author_id = Uuid::new_v4().to_string();
-    let author_secret = generate_author_secret();
+    let author_secret = create_author_secret();
     let result = conn
         .prepare("INSERT INTO authors (id, name, author_secret) VALUES (?1, ?2, ?3)")
         .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret]));
@@ -93,18 +93,22 @@ async fn create_author(
     }
 }
 
-fn generate_author_secret() -> String {
+fn is_valid_admin_token(admin_token: &str, submitted_token: &str) -> bool {
+    admin_token.chars().count() > 10 && submitted_token == admin_token
+}
+
+pub fn create_author_secret() -> String {
     let mut rng = rand::rng();
     (0..64).map(|_| rng.sample(Alphanumeric) as char).collect()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::generate_author_secret;
+    use super::{create_author_secret, is_valid_admin_token};
 
     #[test]
     fn author_secret_is_64_alphanumeric_characters() {
-        let secret = generate_author_secret();
+        let secret = create_author_secret();
 
         assert_eq!(secret.len(), 64);
         assert!(
@@ -112,5 +116,12 @@ mod tests {
                 .chars()
                 .all(|character| character.is_ascii_alphanumeric())
         );
+    }
+
+    #[test]
+    fn admin_token_must_match_and_be_longer_than_ten_characters() {
+        assert!(!is_valid_admin_token("1234567890", "1234567890"));
+        assert!(is_valid_admin_token("12345678901", "12345678901"));
+        assert!(!is_valid_admin_token("12345678901", "different-token"));
     }
 }

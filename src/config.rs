@@ -34,7 +34,16 @@ impl AppConfig {
         let base_url = env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
         let public_vapid_key = load_vapid_key("PUBLIC_VAPID_KEY", "PUBLIC_VAPID_KEY_PATH");
         let private_vapid_key = load_vapid_key("PRIVATE_VAPID_KEY", "PRIVATE_VAPID_KEY_PATH");
-        let admin_token = env::var("ADMIN_TOKEN").unwrap_or(String::from(""));
+        let admin_token = env::var("ADMIN_TOKEN").unwrap_or_else(|_| {
+            let token = crate::admin::create_author_secret();
+            println!(
+                "WARNING: ADMIN_TOKEN is not set. A temporary admin token was generated: {token}"
+            );
+            println!(
+                "         This token will change when the server restarts. Set ADMIN_TOKEN to make it permanent."
+            );
+            token
+        });
         let smtp_server = env::var("SMTP_SERVER").ok();
         let smtp_username = env::var("SMTP_USERNAME").ok();
         let smtp_password = env::var("SMTP_PASSWORD").ok();
