@@ -94,15 +94,22 @@ impl AppConfig {
 }
 
 fn load_vapid_key(key_env: &str, path_env: &str) -> String {
-    let key = env::var(key_env).unwrap_or_else(|_| {
-        let path = env::var(path_env).unwrap_or_else(|_| {
-            panic!("Environment variable {key_env} or {path_env} must be set.")
-        });
-        std::fs::read_to_string(&path)
-            .unwrap_or_else(|error| panic!("Failed to read VAPID key from {path}: {error}"))
+    let key = env::var(key_env).ok().or_else(|| {
+        env::var(path_env).ok().map(|path| {
+            std::fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("Failed to read VAPID key from {path}: {error}"))
+        })
     });
 
-    key.trim().to_string()
+    match key.map(|key| key.trim().to_string()) {
+        Some(key) if !key.is_empty() => key,
+        _ => {
+            println!(
+                "WARNING: No {key_env} or {path_env} found. Web push notifications are disabled."
+            );
+            String::new()
+        }
+    }
 }
 
 fn join_path(base_path: &str, directory: &str, relative_path: &str) -> String {
