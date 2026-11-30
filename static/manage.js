@@ -609,6 +609,8 @@ async function renderParty(partyId) {
         p.querySelector("#add-guest-btn").addEventListener('click', () => showAddGuestModal(partyId));
         p.querySelector("#add-block-btn").addEventListener('click', () => addInvitationBlock());
 
+        p.querySelector("#party-guests-heading").textContent += ` (${partyDetails.guests.length})`;
+
         // Setup character counter for changelog
         const changelogInput = p.querySelector("textarea#party-changelog-input");
         const charCount = p.querySelector("#changelog-char-count");
@@ -1227,4 +1229,3 @@ main.appendChild(templateEmptyState.content.cloneNode(true));
 
 renderParties();
 renderGuests();
-
