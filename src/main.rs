@@ -72,17 +72,6 @@ async fn main() -> std::io::Result<()> {
     let manager = SqliteConnectionManager::file(&config.sqlite_db_path);
     let pool = r2d2::Pool::new(manager).unwrap();
 
-    println!(
-        "INFO: Starting Party Hub server on http://127.0.0.1:{}",
-        config.port
-    );
-    match config.env_mode.as_deref() {
-        Some(val) => println!("INFO: Running in {val} mode."),
-        None => println!(
-            "WARNING: No ENV found in environment. Defaulting to production mode. FOR SECURITY REASONS COOKIES WILL NOT WORK WITHOUT HTTPS."
-        ),
-    }
-
     // Check email configuration and warn if not set up properly
     let smtp_client_configured = config.smtp_client_configured();
     let smtp_direct_configured = config.smtp_direct_configured();
@@ -141,6 +130,17 @@ async fn main() -> std::io::Result<()> {
                 );
             }
         }
+    }
+
+    println!(
+        "INFO: Starting Party Hub server on http://127.0.0.1:{}",
+        config.port
+    );
+    match config.env_mode.as_deref() {
+        Some(val) => println!("INFO: Running in {val} mode."),
+        None => println!(
+            "WARNING: No ENV found in environment. Defaulting to production mode. FOR SECURITY REASONS COOKIES WILL NOT WORK WITHOUT HTTPS."
+        ),
     }
 
     let server_config = config.clone();
