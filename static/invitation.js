@@ -932,6 +932,7 @@ class InvitationController {
         const data = this.model.getInvitationData();
         if (!data) return;
 
+        this.applyTheme(data.theme);
         this.view.render(
             data.invitation_blocks,
             data.invitation_block_answers || {},
@@ -941,6 +942,39 @@ class InvitationController {
             data.secret_santa_assignment,
             (blockId, value) => this.model.setAnswer(blockId, value)
         );
+    }
+
+    applyTheme(theme) {
+        const colors = {
+            colorwash: [theme?.color_a, theme?.color_b],
+            christmas: ['#165B33', '#BB2528'],
+            easter: ['#e9d8a6', '#b9e4c9'],
+            birthday: ['#ff6b6b', '#f7c948']
+        };
+        const kind = Object.prototype.hasOwnProperty.call(colors, theme?.kind) ? theme.kind : 'colorwash';
+        const [colorA, colorB] = kind === 'colorwash'
+            ? colors.colorwash
+            : colors[kind];
+        const validHex = color => typeof color === 'string' && /^#[\da-f]{6}$/i.test(color);
+        const firstColor = validHex(colorA) ? colorA : '#667eea';
+        const secondColor = validHex(colorB) ? colorB : '#764ba2';
+        const gradient = `linear-gradient(135deg, ${firstColor} 0%, ${secondColor} 100%)`;
+
+        if (kind === 'colorwash') {
+            document.documentElement.style.backgroundImage = gradient;
+            return;
+        }
+
+        const emojis = {
+            christmas: '🎄🎁🔔',
+            easter: '🐣🥚🌷',
+            birthday: '🎂🎈🎉'
+        };
+        const pattern = `<svg xmlns="http://www.w3.org/2000/svg"><defs><pattern id="emoji" width="80" height="38" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="4" y="27" font-size="24">${emojis[kind]}</text></pattern></defs><rect width="100%" height="100%" fill="url(#emoji)" opacity=".25"/></svg>`;
+        document.documentElement.style.backgroundImage =
+            `url("data:image/svg+xml,${encodeURIComponent(pattern)}"), ${gradient}`;
+        document.documentElement.style.backgroundSize = '100% 100%, 100% 100%';
+        document.documentElement.style.backgroundRepeat = 'no-repeat';
     }
 
     setupSaveButton() {

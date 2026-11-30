@@ -557,8 +557,28 @@ async function renderParty(partyId) {
         const publicLinkContainer = p.querySelector("#public-link-container");
         const frozenInput = p.querySelector("input#party-frozen-input");
         const publicInput = p.querySelector("input#party-public-input");
+        const themeInput = p.querySelector("#party-theme-input");
+        const colorwashControls = p.querySelector("#party-colorwash-controls");
+        const colorAInput = p.querySelector("#party-color-a-input");
+        const colorBInput = p.querySelector("#party-color-b-input");
 
         nameInput.value = partyDetails.name;
+        const theme = partyDetails.theme || {kind: 'colorwash', color_a: '#667eea', color_b: '#764ba2'};
+        themeInput.value = theme.kind;
+        colorAInput.value = theme.color_a;
+        colorBInput.value = theme.color_b;
+        const toggleColorwashControls = () => {
+            colorwashControls.hidden = themeInput.value !== 'colorwash';
+        };
+        themeInput.addEventListener('change', toggleColorwashControls);
+        toggleColorwashControls();
+        ['a', 'b'].forEach(color => {
+            const preset = p.querySelector(`#party-color-${color}-preset`);
+            const input = p.querySelector(`#party-color-${color}-input`);
+            preset.addEventListener('change', () => {
+                if (preset.value) input.value = preset.value;
+            });
+        });
         dateInput.value = partyDetails.date || '';
         durationInput.value = partyDetails.duration || 0;
         locationInput.value = partyDetails.location || '';
@@ -905,6 +925,9 @@ async function saveParty(partyId) {
         const frozenInput = document.querySelector("input#party-frozen-input");
         const publicInput = document.querySelector("input#party-public-input");
         const changelogInput = document.querySelector("textarea#party-changelog-input");
+        const themeInput = document.querySelector("#party-theme-input");
+        const colorAInput = document.querySelector("#party-color-a-input");
+        const colorBInput = document.querySelector("#party-color-b-input");
 
         if (!nameInput) {
             showToast('Error: Could not find party name input', 'error');
@@ -939,6 +962,11 @@ async function saveParty(partyId) {
             max_guests: maxGuestsInput ? parseInt(maxGuestsInput.value) || 0 : 0,
             frozen: frozenInput ? frozenInput.checked : false,
             public: publicInput ? publicInput.checked : false,
+            theme: {
+                kind: themeInput ? themeInput.value : 'colorwash',
+                color_a: colorAInput ? colorAInput.value.trim() : '#667eea',
+                color_b: colorBInput ? colorBInput.value.trim() : '#764ba2'
+            },
             changelog: changelogInput ? changelogInput.value.trim() : ''
         };
 

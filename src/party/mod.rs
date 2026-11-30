@@ -1,6 +1,6 @@
 use crate::auth::is_authenticated_as_author;
 use crate::config::AppConfig;
-use crate::db::Party;
+use crate::db::{InvitationTheme, Party};
 use crate::detect_language;
 use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, web};
 use r2d2::Pool;
@@ -82,7 +82,7 @@ async fn get_parties(
 
     // Get all parties for this author
     let parties_result = conn
-        .prepare("SELECT id, name, author, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block FROM parties WHERE author = ?1")
+        .prepare("SELECT id, name, author, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block, theme FROM parties WHERE author = ?1")
         .and_then(|mut stmt| {
             let party_iter = stmt.query_map([&author_id], Party::from_row)?;
 
@@ -201,7 +201,7 @@ async fn get_party_details(
     // Get party details, ensuring it belongs to the authenticated author
     let party = match conn
         .prepare(
-            "SELECT id, name, author, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block FROM parties WHERE id = ?1 AND author = ?2",
+            "SELECT id, name, author, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block, theme FROM parties WHERE id = ?1 AND author = ?2",
         )
         .and_then(|mut stmt| stmt.query_row([&party_id, &author_id], Party::from_row))
     {
@@ -261,6 +261,7 @@ async fn get_party_details(
         "public": party.public,
         "max_guests": party.max_guests,
         "has_rsvp_block": party.has_rsvp_block,
+        "theme": party.get_theme_json(),
         "invitation_blocks": invitation_blocks,
         "guests": guests
     });
@@ -279,6 +280,7 @@ struct SavePartyForm {
     frozen: Option<bool>,
     public: Option<bool>,
     max_guests: Option<i64>,
+    theme: Option<InvitationTheme>,
     changelog: Option<String>,
 }
 
@@ -306,6 +308,15 @@ async fn update_party(
                 let frozen = form.frozen.unwrap_or(false);
                 let public = form.public.unwrap_or(false);
                 let max_guests = form.max_guests.unwrap_or(0);
+                let theme = match &form.theme {
+                    Some(theme) if !theme.is_valid() => {
+                        return HttpResponse::BadRequest().json(json!({
+                            "error": "Invalid invitation theme"
+                        }));
+                    }
+                    Some(theme) => Some(serde_json::to_string(theme).unwrap()),
+                    None => None,
+                };
 
                 // Validate attendance blocks: parse the JSON and count attendance blocks
                 let has_rsvp_block =
@@ -338,8 +349,8 @@ async fn update_party(
                     };
 
                 let result = conn
-                    .prepare("UPDATE parties SET name = ?1, invitation_blocks = ?2, date = ?3, duration = ?4, location = ?5, respond_until = ?6, frozen = ?7, public = ?8, max_guests = ?9, has_rsvp_block = ?10 WHERE id = ?11 AND author = ?12")
-                    .and_then(|mut stmt| stmt.execute(rusqlite::params![&form.name, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block, &party_id, &author_id]));
+                    .prepare("UPDATE parties SET name = ?1, invitation_blocks = ?2, date = ?3, duration = ?4, location = ?5, respond_until = ?6, frozen = ?7, public = ?8, max_guests = ?9, has_rsvp_block = ?10, theme = COALESCE(?11, theme) WHERE id = ?12 AND author = ?13")
+                    .and_then(|mut stmt| stmt.execute(rusqlite::params![&form.name, invitation_blocks, date, duration, location, respond_until, frozen, public, max_guests, has_rsvp_block, theme, &party_id, &author_id]));
 
                 match result {
                     Ok(rows_affected) => {

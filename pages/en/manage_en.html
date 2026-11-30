@@ -8,7 +8,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/static/logo/favicon-16.png">
     <link rel="icon" type="image/png" sizes="32x32" href="/static/logo/favicon-32.png">
     <link rel="icon" type="image/x-icon" href="/static/logo/favicon.ico">
-    <script src="/static/manage.js?v=20260903-10" defer></script>
+    <script src="/static/manage.js?v=20260903-11" defer></script>
     <link rel="stylesheet" href="/static/manage.css">
 
     <!-- Templates -->
@@ -24,6 +24,37 @@
             <div>
                 <label for="party-name-input">Name</label>
                 <input type="text" id="party-name-input">
+            </div>
+            <div>
+                <label for="party-theme-input">Invitation Theme</label>
+                <select id="party-theme-input">
+                    <option value="colorwash">Colorwash</option>
+                    <option value="christmas">Christmas</option>
+                    <option value="easter">Easter</option>
+                    <option value="birthday">Birthday</option>
+                </select>
+                <div id="party-colorwash-controls">
+                    <label for="party-color-a-input">Color A</label>
+                    <select id="party-color-a-preset">
+                        <option value="">Choose a preset</option>
+                        <option value="#667eea">Blue</option>
+                        <option value="#764ba2">Purple</option>
+                        <option value="#14b8a6">Teal</option>
+                        <option value="#ec4899">Pink</option>
+                        <option value="#f59e0b">Amber</option>
+                    </select>
+                    <input type="text" id="party-color-a-input" value="#667eea" placeholder="#667eea">
+                    <label for="party-color-b-input">Color B</label>
+                    <select id="party-color-b-preset">
+                        <option value="">Choose a preset</option>
+                        <option value="#667eea">Blue</option>
+                        <option value="#764ba2">Purple</option>
+                        <option value="#14b8a6">Teal</option>
+                        <option value="#ec4899">Pink</option>
+                        <option value="#f59e0b">Amber</option>
+                    </select>
+                    <input type="text" id="party-color-b-input" value="#764ba2" placeholder="#764ba2">
+                </div>
             </div>
             <div>
                 <label for="party-date-input">Date & Time</label>
