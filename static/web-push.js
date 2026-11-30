@@ -18,18 +18,54 @@ function urlBase64ToUint8Array(base64String) {
 
 let serviceWorkerSupported = false;
 let pushSupported = false;
+let publicVapidKey = null;
+let publicVapidKeyPromise = null;
 
-function checkSupport() {
+async function getPublicVapidKey() {
+    if (publicVapidKey) {
+        return publicVapidKey;
+    }
+
+    if (!publicVapidKeyPromise) {
+        publicVapidKeyPromise = fetch('/notification/vapid-public-key')
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error('Failed to get VAPID public key');
+                }
+                return response.json();
+            })
+            .then((data) => {
+                if (!data?.publicKey) {
+                    throw new Error('Failed to get VAPID public key');
+                }
+                publicVapidKey = data.publicKey;
+                return publicVapidKey;
+            });
+    }
+
+    return publicVapidKeyPromise;
+}
+
+async function checkSupport() {
     serviceWorkerSupported = 'serviceWorker' in navigator;
     pushSupported = 'PushManager' in window;
 
-    return serviceWorkerSupported && pushSupported;
+    if (!serviceWorkerSupported || !pushSupported) {
+        return false;
+    }
+
+    try {
+        await getPublicVapidKey();
+        return true;
+    } catch (error) {
+        console.error('Push notifications are unavailable:', error);
+        return false;
+    }
 }
 
 /** Check whether the user already has a service worker installed. */
 async function checkWorkerAlreadyInstalled() {
-    checkSupport();
-    if (serviceWorkerSupported) {
+    if (await checkSupport() && serviceWorkerSupported) {
         try {
             const registrations = await navigator.serviceWorker.getRegistrations();
             if (registrations.length > 0) {
@@ -96,16 +132,9 @@ function subscribeUserToPush() {
     return navigator.serviceWorker
         .register('/web-push-service-worker.js')
         .then(async function (registration) {
-            const response = await fetch('/notification/vapid-public-key');
-            const data = await response.json();
-            
-            if (!data?.publicKey) {
-                throw new Error('Failed to get VAPID public key');
-            }
-
             const subscribeOptions = {
                 userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+                applicationServerKey: urlBase64ToUint8Array(await getPublicVapidKey()),
             };
 
             return registration.pushManager.subscribe(subscribeOptions);
@@ -120,7 +149,7 @@ function subscribeUserToPush() {
  * @param {string} guestId - The guest ID to associate with this subscription
  */
 export async function subscribe(guestId) {
-    if (!(checkSupport() && await registerServiceWorker() && await askPermission())) {
+    if (!(await checkSupport() && await registerServiceWorker() && await askPermission())) {
         return false;
     }
 

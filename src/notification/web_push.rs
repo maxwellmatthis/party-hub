@@ -27,6 +27,10 @@ pub struct AssociateGuestRequest {
 /// Returns the VAPID public key for web push subscriptions
 #[get("/vapid-public-key")]
 pub async fn get_vapid_public_key(config: web::Data<AppConfig>) -> impl Responder {
+    if config.public_vapid_key.is_empty() {
+        return HttpResponse::ServiceUnavailable().body("VAPID public key is not configured");
+    }
+
     HttpResponse::Ok().json(json!({
         "publicKey": config.public_vapid_key
     }))
