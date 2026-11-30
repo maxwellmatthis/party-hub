@@ -1,4 +1,7 @@
 html {
+    --theme-primary: #667eea;
+    --theme-primary-rgb: 102, 126, 234;
+    --theme-secondary: #764ba2;
     display: flex;
     justify-content: center;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
@@ -33,7 +36,7 @@ header {
 /* Typography Hierarchy */
 h1 {
     font-size: 2.5em;
-    color: #667eea;
+    color: var(--theme-primary);
     margin: 0 0 20px 0;
     font-weight: 700;
     text-align: center;
@@ -41,10 +44,10 @@ h1 {
 
 h2 {
     font-size: 1.8em;
-    color: #764ba2;
+    color: var(--theme-primary);
     margin: 30px 0 15px 0;
     font-weight: 600;
-    border-left: 4px solid #764ba2;
+    border-left: 4px solid var(--theme-primary);
     padding-left: 15px;
 }
 
@@ -86,8 +89,8 @@ input[type="number"] {
 input[type="text"]:focus,
 input[type="number"]:focus {
     outline: none;
-    border-color: #667eea;
-    box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+    border-color: var(--theme-primary);
+    box-shadow: 0 0 0 3px rgba(var(--theme-primary-rgb), 0.1);
 }
 
 /* Multiple Choice Styling */
@@ -112,18 +115,18 @@ li {
 }
 
 li:hover {
-    background-color: rgba(102, 126, 234, 0.05);
+    background-color: rgba(var(--theme-primary-rgb), 0.05);
 }
 
 li:active {
-    background-color: rgba(102, 126, 234, 0.1);
+    background-color: rgba(var(--theme-primary-rgb), 0.1);
 }
 
 input[type="checkbox"],
 input[type="radio"] {
     margin-right: 15px;
     transform: scale(1.2);
-    accent-color: #667eea;
+    accent-color: var(--theme-primary);
     cursor: pointer;
 }
 
@@ -146,7 +149,7 @@ li span {
 
 /* Button Styling */
 button {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--theme-primary) 0%, var(--theme-secondary) 100%);
     color: white;
     border: none;
     padding: 14px 30px;
@@ -160,7 +163,7 @@ button {
 
 button:hover {
     transform: translateY(-2px);
-    box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+    box-shadow: 0 5px 15px rgba(var(--theme-primary-rgb), 0.3);
 }
 
 button:active {
@@ -177,13 +180,13 @@ footer {
 }
 
 footer a {
-    color: #667eea;
+    color: var(--theme-primary);
     text-decoration: none;
     transition: color 0.2s ease;
 }
 
 footer a:hover {
-    color: #764ba2;
+    color: var(--theme-primary);
     text-decoration: none;
 }
 
@@ -269,12 +272,12 @@ template#error p {
     padding: 0;
     border: none;
     border-radius: 0;
-    background: rgba(102, 126, 234, calc(0.08 + min(var(--availability, 0), 10) * 0.07));
+    background: rgba(var(--theme-primary-rgb), calc(0.08 + min(var(--availability, 0), 10) * 0.07));
     cursor: pointer;
 }
 
 .appointment-heatmap-cell.selected {
-    background: #667eea;
+    background: var(--theme-primary);
 }
 
 .appointment-heatmap-cell:disabled {
@@ -283,7 +286,7 @@ template#error p {
 }
 
 .appointment-heatmap-cell:hover:not(:disabled) {
-    box-shadow: inset 0 0 0 2px #764ba2;
+    box-shadow: inset 0 0 0 2px var(--theme-primary);
 }
 
 /* Public Stats Styling */
@@ -293,13 +296,13 @@ template#error p {
     padding: 20px;
     background: #f8f9fa;
     border-radius: 8px;
-    border-left: 4px solid #667eea;
+    border-left: 4px solid var(--theme-primary);
 }
 
 .public-stats h4 {
     margin: 0 0 15px 0;
     font-size: 0.9em;
-    color: #667eea;
+    color: var(--theme-primary);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.5px;
@@ -379,7 +382,7 @@ template#error p {
 }
 
 .download-calendar-btn {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    background: linear-gradient(135deg, var(--theme-primary) 0%, var(--theme-secondary) 100%);
     color: white;
     border: none;
     padding: 12px 24px;
@@ -390,12 +393,12 @@ template#error p {
     transition: all 0.3s ease;
     display: flex;
     align-items: center;
-    box-shadow: 0 4px 15px rgba(102, 126, 234, 0.4);
+    box-shadow: 0 4px 15px rgba(var(--theme-primary-rgb), 0.4);
 }
 
 .download-calendar-btn:hover {
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(102, 126, 234, 0.6);
+    box-shadow: 0 6px 20px rgba(var(--theme-primary-rgb), 0.6);
 }
 
 .download-calendar-btn:active {

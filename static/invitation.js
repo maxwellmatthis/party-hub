@@ -959,6 +959,10 @@ class InvitationController {
         const firstColor = validHex(colorA) ? colorA : '#667eea';
         const secondColor = validHex(colorB) ? colorB : '#764ba2';
         const gradient = `linear-gradient(135deg, ${firstColor} 0%, ${secondColor} 100%)`;
+        const [red, green, blue] = firstColor.slice(1).match(/.{2}/g).map(channel => parseInt(channel, 16));
+        document.documentElement.style.setProperty('--theme-primary', firstColor);
+        document.documentElement.style.setProperty('--theme-primary-rgb', `${red}, ${green}, ${blue}`);
+        document.documentElement.style.setProperty('--theme-secondary', secondColor);
 
         if (kind === 'colorwash') {
             document.documentElement.style.backgroundImage = gradient;
@@ -970,10 +974,11 @@ class InvitationController {
             easter: '🐣🥚🌷',
             birthday: '🎂🎈🎉'
         };
-        const pattern = `<svg xmlns="http://www.w3.org/2000/svg"><defs><pattern id="emoji" width="80" height="38" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="4" y="27" font-size="24">${emojis[kind]}</text></pattern></defs><rect width="100%" height="100%" fill="url(#emoji)" opacity=".25"/></svg>`;
+        const pattern = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="456" viewBox="-160 -76 1280 608"><defs><pattern id="emoji" width="112" height="30" patternUnits="userSpaceOnUse" patternTransform="rotate(135)"><text x="0" y="25" font-size="24" textLength="112" lengthAdjust="spacingAndGlyphs" transform="rotate(180 56 15)">${emojis[kind]}</text></pattern></defs><rect x="-160" y="-76" width="1280" height="608" fill="url(#emoji)" opacity=".25"/></svg>`;
         document.documentElement.style.backgroundImage =
             `url("data:image/svg+xml,${encodeURIComponent(pattern)}"), ${gradient}`;
-        document.documentElement.style.backgroundSize = '100% 100%, 100% 100%';
+        document.documentElement.style.backgroundSize = '125% 125%, 100% 100%';
+        document.documentElement.style.backgroundPosition = 'center, center';
         document.documentElement.style.backgroundRepeat = 'no-repeat';
     }
 
