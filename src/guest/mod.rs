@@ -1,4 +1,5 @@
 use crate::auth::is_authenticated_as_author;
+use crate::config::AppConfig;
 use crate::db::Guest;
 use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, web};
 use r2d2_sqlite::SqliteConnectionManager;
@@ -9,6 +10,7 @@ use uuid::Uuid;
 #[get("")]
 async fn get_guests(
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
+    config: web::Data<AppConfig>,
     req: HttpRequest,
 ) -> impl Responder {
     // Check authentication
@@ -17,9 +19,12 @@ async fn get_guests(
 
         // Get all guests for this author
         let guests_result = conn
-            .prepare("SELECT id, salutation, first, last, email, note, author, selfcreated FROM guests WHERE author = ?1 ORDER BY last, first")
+            .prepare("SELECT id, salutation, first, last, email, note, author, selfcreated, language, (email != '' AND ?1) AS receives_email, EXISTS (SELECT 1 FROM guest_subscriptions gs JOIN web_push_subscriptions ws ON ws.id = gs.subscription_id WHERE gs.guest_id = guests.id) AS receives_push FROM guests WHERE author = ?2 ORDER BY last, first")
             .and_then(|mut stmt| {
-                let guest_iter = stmt.query_map([&author_id], Guest::from_row)?;
+                let guest_iter = stmt.query_map(
+                    rusqlite::params![config.email_notifications_enabled(), &author_id],
+                    Guest::from_row,
+                )?;
 
                 let mut guests = Vec::new();
                 for guest_result in guest_iter {
@@ -48,12 +53,15 @@ struct UpdateGuestForm {
     last: String,
     email: String,
     note: String,
+    #[serde(default)]
+    language: Option<String>,
 }
 
 #[get("/{guest_id}")]
 async fn get_guest_details(
     path: web::Path<String>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
+    config: web::Data<AppConfig>,
     req: HttpRequest,
 ) -> impl Responder {
     let guest_id = path.into_inner();
@@ -64,8 +72,17 @@ async fn get_guest_details(
 
         // Get guest details, ensuring it belongs to the authenticated author
         let guest = match conn
-            .prepare("SELECT id, salutation, first, last, email, note, author, selfcreated FROM guests WHERE id = ?1 AND author = ?2")
-            .and_then(|mut stmt| stmt.query_row([&guest_id, &author_id], Guest::from_row))
+            .prepare("SELECT id, salutation, first, last, email, note, author, selfcreated, language, (email != '' AND ?1) AS receives_email, EXISTS (SELECT 1 FROM guest_subscriptions gs JOIN web_push_subscriptions ws ON ws.id = gs.subscription_id WHERE gs.guest_id = guests.id) AS receives_push FROM guests WHERE id = ?2 AND author = ?3")
+            .and_then(|mut stmt| {
+                stmt.query_row(
+                    rusqlite::params![
+                        config.email_notifications_enabled(),
+                        &guest_id,
+                        &author_id,
+                    ],
+                    Guest::from_row,
+                )
+            })
         {
             Ok(guest) => guest,
             Err(_) => {
@@ -92,12 +109,31 @@ async fn update_guest(
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
+        if form
+            .language
+            .as_deref()
+            .is_some_and(|language| !matches!(language, "en" | "de"))
+        {
+            return HttpResponse::BadRequest().json(json!({
+                "error": "Unsupported guest language"
+            }));
+        }
+
         let conn = pool.get().unwrap();
 
         // Update guest fields, ensuring it belongs to the authenticated author
         let result = conn
-            .prepare("UPDATE guests SET salutation = ?1, first = ?2, last = ?3, email = ?4, note = ?5 WHERE id = ?6 AND author = ?7")
-            .and_then(|mut stmt| stmt.execute([&form.salutation, &form.first, &form.last, &form.email, &form.note, &guest_id, &author_id]));
+            .prepare("UPDATE guests SET salutation = ?1, first = ?2, last = ?3, email = ?4, note = ?5, language = ?6 WHERE id = ?7 AND author = ?8")
+            .and_then(|mut stmt| stmt.execute(rusqlite::params![
+                &form.salutation,
+                &form.first,
+                &form.last,
+                &form.email,
+                &form.note,
+                &form.language,
+                &guest_id,
+                &author_id
+            ]));
 
         match result {
             Ok(rows_affected) => {

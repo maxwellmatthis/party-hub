@@ -128,10 +128,11 @@ The installer provisions the following paths for a production deployment:
 Back up the database, then apply the migration appropriate for its current schema:
 
 ```bash
-./migrations/apply.sh /var/lib/party-hub/party.db migrations/migrate_0.4.x_2026.sql
+./migrations/apply.sh /var/lib/party-hub/party.db migrations/migrate_0.5.x_2026.sql
 ```
 
 The script requires `sqlite3` and applies each migration in a transaction. It stops on SQL errors and rolls back an unsuccessful migration. Run migrations individually and in the order required by your database's current version.
+After the 0.5.x migration is applied, the application hashes existing author secrets on startup and clears their plaintext database values.
 
 ## Environment Variables
 

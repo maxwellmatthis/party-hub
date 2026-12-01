@@ -27,10 +27,8 @@ pub enum MailSendType {
 
 impl AppConfig {
     pub fn from_env() -> Self {
-        let web_assets_path =
-            env::var("WEB_ASSETS_PATH").unwrap_or(String::from("."));
-        let sqlite_db_path =
-            env::var("SQLITE_DB_PATH").unwrap_or(String::from("party.db"));
+        let web_assets_path = env::var("WEB_ASSETS_PATH").unwrap_or(String::from("."));
+        let sqlite_db_path = env::var("SQLITE_DB_PATH").unwrap_or(String::from("party.db"));
         let base_url = env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
         let public_vapid_key = load_vapid_key("PUBLIC_VAPID_KEY", "PUBLIC_VAPID_KEY_PATH");
         let private_vapid_key = load_vapid_key("PRIVATE_VAPID_KEY", "PRIVATE_VAPID_KEY_PATH");
@@ -91,6 +89,17 @@ impl AppConfig {
 
     pub fn smtp_direct_configured(&self) -> bool {
         self.smtp_from.is_some()
+    }
+
+    pub fn email_notifications_enabled(&self) -> bool {
+        match &self.mail_sendtype {
+            MailSendType::Client => self.smtp_client_configured(),
+            MailSendType::Direct => self.smtp_direct_configured(),
+            MailSendType::Auto => self.smtp_client_configured() || self.smtp_direct_configured(),
+            MailSendType::Invalid(_) => {
+                self.smtp_client_configured() || self.smtp_direct_configured()
+            }
+        }
     }
 
     pub fn page_path(&self, relative_path: &str) -> String {
