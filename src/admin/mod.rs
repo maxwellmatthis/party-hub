@@ -29,6 +29,10 @@ async fn create_author_page() -> impl Responder {
         <label>Admin token <input type="password" name="admin_token" required></label>
         <button type="submit">Create Author</button>
     </form>
+    <footer>
+        <p><a href="/">PartyHub</a> &middot; &copy; <span data-copyright-year>2025</span> Maxwell Matthis and Contributors &middot; <a href="https://github.com/maxwellmatthis/party-hub">License and Source Code</a></p>
+    </footer>
+    <script src="/static/copyright.js" defer></script>
 </body>
 </html>"#,
         )
@@ -83,6 +87,10 @@ async fn create_author(
     <p>Save this author secret; it is needed to sign in and will not be shown again.</p>
     <p><code>{author_secret}</code></p>
     <p><a href="/admin">Create another author</a></p>
+    <footer>
+        <p><a href="/">PartyHub</a> &middot; &copy; <span data-copyright-year>2025</span> Maxwell Matthis and Contributors &middot; <a href="https://github.com/maxwellmatthis/party-hub">License and Source Code</a></p>
+    </footer>
+    <script src="/static/copyright.js" defer></script>
 </body>
 </html>"#
             )),
