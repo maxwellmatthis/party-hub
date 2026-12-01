@@ -224,7 +224,10 @@
         </div>
     </template>
     <template id="guest-li">
-        <button id="guest-sidebar-name"></button>
+        <button id="guest-sidebar-name">
+            <span class="guest-sidebar-name"></span>
+            <small class="guest-notification-status"></small>
+        </button>
     </template>
     <template id="edit-guest">
         <section>
@@ -248,6 +251,15 @@
                 <label for="guest-edit-email">Email</label>
                 <input id="guest-edit-email" type="email">
             </div>
+            <div>
+                <label for="guest-edit-language">Email language</label>
+                <select id="guest-edit-language">
+                    <option value="">Unspecified</option>
+                    <option value="en">English</option>
+                    <option value="de">German</option>
+                </select>
+            </div>
+            <p id="guest-notification-status"></p>
             <div>
                 <label for="guest-edit-note">Notes</label>
                 <textarea id="guest-edit-note" placeholder="Allergies, treatment preferences, given and received gifts, etc."></textarea>

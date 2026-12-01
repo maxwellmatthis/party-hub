@@ -1,9 +1,10 @@
+use super::{EmailNotification, build_email};
 use crate::config::AppConfig;
 use actix_web::web;
 use hickory_resolver::TokioResolver;
 use hickory_resolver::proto::rr::RData;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
-use lettre::{Message, SmtpTransport, Transport};
+use lettre::{SmtpTransport, Transport};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use uuid::Uuid;
@@ -41,8 +42,8 @@ async fn send_email_direct(
     from_addr: &str,
     to_addr: &str,
     to_email: &str,
-    subject: &str,
-    body: &str,
+    notification: &EmailNotification,
+    language: Option<&str>,
 ) -> Result<(), String> {
     // Extract domain from recipient email
     let to_domain = to_email
@@ -74,19 +75,20 @@ async fn send_email_direct(
     );
 
     // Create the email message with Message-ID header
-    let message = Message::builder()
-        .from(
-            from_addr
-                .parse()
-                .map_err(|e| format!("Invalid from address: {}", e))?,
-        )
-        .to(to_addr
-            .parse()
-            .map_err(|e| format!("Invalid to address: {}", e))?)
-        .subject(subject)
-        .message_id(Some(message_id))
-        .body(body.to_string())
-        .map_err(|e| format!("Failed to build email: {}", e))?;
+    let rendered_name = to_addr
+        .split('<')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .trim_matches('"');
+    let message = build_email(
+        from_addr,
+        rendered_name,
+        to_email,
+        notification,
+        language,
+        Some(message_id),
+    )?;
 
     // Try each MX server in order of priority
     for (_priority, mx_host) in mx_records {
@@ -139,8 +141,7 @@ async fn send_email_direct(
 pub async fn send_emails_direct(
     db: web::Data<Pool<SqliteConnectionManager>>,
     config: &AppConfig,
-    subject: String,
-    body: String,
+    notification: EmailNotification,
     guest_ids: Vec<String>,
 ) -> Result<(), String> {
     let smtp_from = match &config.smtp_from {
@@ -155,7 +156,7 @@ pub async fn send_emails_direct(
     // Get email addresses for all guests
     let placeholders = guest_ids.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
     let query = format!(
-        "SELECT email, first, last FROM guests WHERE id IN ({}) AND email != ''",
+        "SELECT email, first, last, language FROM guests WHERE id IN ({}) AND email != ''",
         placeholders
     );
 
@@ -168,12 +169,13 @@ pub async fn send_emails_direct(
         .map(|id| id as &dyn rusqlite::ToSql)
         .collect();
 
-    let guest_emails: Vec<(String, String, String)> = stmt
+    let guest_emails: Vec<(String, String, String, Option<String>)> = stmt
         .query_map(params.as_slice(), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })
         .map_err(|e| format!("Failed to execute query: {}", e))?
@@ -185,11 +187,19 @@ pub async fn send_emails_direct(
     }
 
     // Send email to each guest
-    for (email, first, last) in guest_emails {
+    for (email, first, last, language) in guest_emails {
         let recipient_name = format!("{} {}", first, last).trim().to_string();
         let to_addr = format!("{} <{}>", recipient_name, email);
 
-        match send_email_direct(smtp_from, &to_addr, &email, &subject, &body).await {
+        match send_email_direct(
+            smtp_from,
+            &to_addr,
+            &email,
+            &notification,
+            language.as_deref(),
+        )
+        .await
+        {
             Ok(_) => {}
             Err(e) => {
                 eprintln!("[EMAIL ERROR] Failed to send to {}: {}", email, e);

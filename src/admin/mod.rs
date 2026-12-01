@@ -1,4 +1,5 @@
 use crate::config::AppConfig;
+use crate::db::hash_author_secret;
 use actix_web::{HttpResponse, Responder, Scope, get, post, web};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -71,9 +72,10 @@ async fn create_author(
 
     let author_id = Uuid::new_v4().to_string();
     let author_secret = create_author_secret();
+    let author_secret_hash = hash_author_secret(&author_secret);
     let result = conn
-        .prepare("INSERT INTO authors (id, name, author_secret) VALUES (?1, ?2, ?3)")
-        .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret]));
+        .prepare("INSERT INTO authors (id, name, author_secret, author_secret_hash) VALUES (?1, ?2, '', ?3)")
+        .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret_hash]));
 
     match result {
         Ok(_) => HttpResponse::Ok()

@@ -2,6 +2,7 @@ use crate::auth::is_authenticated_as_author;
 use crate::config::AppConfig;
 use crate::db::{InvitationTheme, Party};
 use crate::detect_language;
+use crate::notification::EmailNotification;
 use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, web};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -396,19 +397,22 @@ async fn update_party(
                                         .await;
 
                                         // Send emails individually with correct invitation links
-                                        let email_subject = format!("Party Update: {}", form.name);
-                                        let base_url = config.base_url.as_str();
+                                        let inviter_name = get_party_author_name(&conn, &party_id);
 
                                         for (guest_id, invitation_id) in guest_invitation_map {
-                                            let email_body = format!(
-                                                "{}\n\nView your invitation at: {}/{}",
-                                                changelog_limited, base_url, invitation_id
-                                            );
                                             let _ = crate::notification::send_emails(
                                                 pool.clone(),
                                                 config.as_ref(),
-                                                email_subject.clone(),
-                                                email_body,
+                                                EmailNotification::Update {
+                                                    party_name: form.name.clone(),
+                                                    inviter_name: inviter_name.clone(),
+                                                    update: changelog_limited.to_string(),
+                                                    invitation_url: format!(
+                                                        "{}/{}",
+                                                        config.base_url.trim_end_matches('/'),
+                                                        invitation_id
+                                                    ),
+                                                },
                                                 vec![guest_id],
                                             )
                                             .await;
@@ -536,6 +540,15 @@ fn verify_party_ownership(
     Ok(count > 0)
 }
 
+fn get_party_author_name(conn: &rusqlite::Connection, party_id: &str) -> String {
+    conn.query_row(
+        "SELECT a.name FROM authors a JOIN parties p ON p.author = a.id WHERE p.id = ?1",
+        [party_id],
+        |row| row.get(0),
+    )
+    .unwrap_or_else(|_| "The host".to_string())
+}
+
 #[post("/{party_id}/add/{guest_id}")]
 async fn add_guest_to_party(
     path: web::Path<(String, String)>,
@@ -608,19 +621,20 @@ async fn add_guest_to_party(
                                         .await;
 
                                         // Send email notification
-                                        let email_subject =
-                                            format!("You've been invited to {}", party_name);
-                                        let email_body = format!(
-                                            "You've been invited to {}!\n\nView your invitation at: {}/{}",
-                                            party_name,
-                                            config.base_url.as_str(),
-                                            invitation_id
-                                        );
                                         let _ = crate::notification::send_emails(
                                             pool.clone(),
                                             config.as_ref(),
-                                            email_subject,
-                                            email_body,
+                                            EmailNotification::Invitation {
+                                                party_name,
+                                                inviter_name: get_party_author_name(
+                                                    &conn, &party_id,
+                                                ),
+                                                invitation_url: format!(
+                                                    "{}/{}",
+                                                    config.base_url.trim_end_matches('/'),
+                                                    invitation_id
+                                                ),
+                                            },
                                             vec![guest_id.clone()],
                                         )
                                         .await;

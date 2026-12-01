@@ -1,7 +1,8 @@
+use super::{EmailNotification, build_email};
 use crate::config::AppConfig;
 use actix_web::web;
 use lettre::transport::smtp::authentication::Credentials;
-use lettre::{Message, SmtpTransport, Transport};
+use lettre::{SmtpTransport, Transport};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 
@@ -14,8 +15,7 @@ pub fn is_smtp_client_configured(config: &AppConfig) -> bool {
 pub async fn send_emails_via_client(
     db: web::Data<Pool<SqliteConnectionManager>>,
     config: &AppConfig,
-    subject: String,
-    body: String,
+    notification: EmailNotification,
     guest_ids: Vec<String>,
 ) -> Result<(), String> {
     // Check if SMTP is configured - if not, skip silently
@@ -33,7 +33,7 @@ pub async fn send_emails_via_client(
     // Get email addresses for all guests
     let placeholders = guest_ids.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
     let query = format!(
-        "SELECT email, first, last FROM guests WHERE id IN ({}) AND email != ''",
+        "SELECT email, first, last, language FROM guests WHERE id IN ({}) AND email != ''",
         placeholders
     );
 
@@ -46,12 +46,13 @@ pub async fn send_emails_via_client(
         .map(|id| id as &dyn rusqlite::ToSql)
         .collect();
 
-    let guest_emails: Vec<(String, String, String)> = stmt
+    let guest_emails: Vec<(String, String, String, Option<String>)> = stmt
         .query_map(params.as_slice(), |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, String>(2)?,
+                row.get::<_, Option<String>>(3)?,
             ))
         })
         .map_err(|e| format!("Failed to execute query: {}", e))?
@@ -70,22 +71,17 @@ pub async fn send_emails_via_client(
         .build();
 
     // Send email to each guest
-    for (email, first, last) in guest_emails {
+    for (email, first, last, language) in guest_emails {
         let recipient_name = format!("{} {}", first, last).trim().to_string();
 
-        let message = Message::builder()
-            .from(
-                smtp_from
-                    .as_str()
-                    .parse()
-                    .map_err(|e| format!("Invalid from address: {}", e))?,
-            )
-            .to(format!("{} <{}>", recipient_name, email)
-                .parse()
-                .map_err(|e| format!("Invalid to address: {}", e))?)
-            .subject(&subject)
-            .body(body.clone())
-            .map_err(|e| format!("Failed to build email: {}", e))?;
+        let message = build_email(
+            smtp_from,
+            &recipient_name,
+            &email,
+            &notification,
+            language.as_deref(),
+            None,
+        )?;
 
         match mailer.send(&message) {
             Ok(_) => {}
