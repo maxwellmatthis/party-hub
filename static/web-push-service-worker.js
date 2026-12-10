@@ -15,7 +15,7 @@ async function getVapidPublicKey() {
   }
 
   try {
-    const response = await fetch('/notification/vapid-public-key');
+    const response = await fetch('/api/notifications/vapid-public-key');
     const data = await response.json();
     VAPID_PUBLIC_KEY = data.publicKey || '';
     return VAPID_PUBLIC_KEY;

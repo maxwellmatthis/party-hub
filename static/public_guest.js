@@ -25,7 +25,7 @@ document.getElementById('registration-form').addEventListener('submit', async (e
     
     try {
         // Step 1: Create the guest
-        const response = await fetch(`/guest/public_guest/${partyId}`, {
+        const response = await fetch(`/api/parties/${partyId}/public-guests`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'
@@ -48,7 +48,7 @@ document.getElementById('registration-form').addEventListener('submit', async (e
         }
         
         // Step 2: Save the answers using the regular save_answers endpoint
-        const saveResponse = await fetch(`/invitation/${result.invitation_id}`, {
+        const saveResponse = await fetch(`/api/invitations/${result.invitation_id}`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json'

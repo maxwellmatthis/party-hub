@@ -199,7 +199,7 @@ pub async fn send_emails(
 }
 
 pub fn subroutes() -> Scope {
-    web::scope("/notification")
+    web::scope("/notifications")
         .service(get_vapid_public_key)
         .service(web_push_subscribe)
         .service(associate_guest)
