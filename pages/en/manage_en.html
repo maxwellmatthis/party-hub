@@ -9,6 +9,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/static/logo/favicon-32.png">
     <link rel="icon" type="image/x-icon" href="/static/logo/favicon.ico">
     <script src="/static/manage.js?v=20260903-11" defer></script>
+    <script src="/static/copyright.js" defer></script>
     <link rel="stylesheet" href="/static/manage.css">
 
     <!-- Templates -->
@@ -223,7 +224,10 @@
         </div>
     </template>
     <template id="guest-li">
-        <button id="guest-sidebar-name"></button>
+        <button id="guest-sidebar-name">
+            <span class="guest-sidebar-name"></span>
+            <small class="guest-notification-status"></small>
+        </button>
     </template>
     <template id="edit-guest">
         <section>
@@ -247,6 +251,15 @@
                 <label for="guest-edit-email">Email</label>
                 <input id="guest-edit-email" type="email">
             </div>
+            <div>
+                <label for="guest-edit-language">Email language</label>
+                <select id="guest-edit-language">
+                    <option value="">Unspecified</option>
+                    <option value="en">English</option>
+                    <option value="de">German</option>
+                </select>
+            </div>
+            <p id="guest-notification-status"></p>
             <div>
                 <label for="guest-edit-note">Notes</label>
                 <textarea id="guest-edit-note" placeholder="Allergies, treatment preferences, given and received gifts, etc."></textarea>
@@ -343,8 +356,7 @@
         <!-- Either template#edit-party or template#edit-guest -->
     </main>
     <footer>
-        <p><a href="/">Party Hub</a> &middot; &copy; Maxwell Matthis 2025 &middot; <a
-                href="https://github.com/maxwellmatthis/party-hub">GitHub & Licenses</a></p>
+        <p><a href="/">PartyHub</a> &middot; &copy; <span data-copyright-year>2025</span> Maxwell Matthis and Contributors &middot; <a href="https://github.com/maxwellmatthis/party-hub">License and Source Code</a></p>
     </footer>
 </body>
 

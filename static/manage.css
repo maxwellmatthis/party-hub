@@ -179,6 +179,13 @@ aside section div#guests>button:hover {
     box-shadow: 0 2px 8px rgba(102, 126, 234, 0.3);
 }
 
+aside section div#guests .guest-notification-status {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.8em;
+    opacity: 0.75;
+}
+
 /* Main Content Area */
 main {
     grid-area: main;

@@ -1,5 +1,5 @@
 use crate::config::AppConfig;
-use crate::db::Author;
+use crate::db::{Author, hash_author_secret};
 use crate::detect_language;
 use actix_web::{
     HttpResponse, Responder, Scope,
@@ -47,9 +47,10 @@ async fn auth_post(
     };
 
     // Check if the author secret exists in the database
+    let author_secret_hash = hash_author_secret(&form.author_secret);
     let author_result = conn
-        .prepare("SELECT id, name, author_secret FROM authors WHERE author_secret = ?1")
-        .and_then(|mut stmt| stmt.query_row([&form.author_secret], Author::from_row));
+        .prepare("SELECT id, name, author_secret_hash FROM authors WHERE author_secret_hash = ?1")
+        .and_then(|mut stmt| stmt.query_row([&author_secret_hash], Author::from_row));
 
     match author_result {
         Ok(_author) => {
@@ -91,8 +92,11 @@ pub fn is_authenticated_as_author(
         // Validate the token against the database
         if let Ok(conn) = db.get() {
             let author_result = conn
-                .prepare("SELECT id, name, author_secret FROM authors WHERE author_secret = ?1")
-                .and_then(|mut stmt| stmt.query_row([auth_secret], Author::from_row));
+                .prepare("SELECT id, name, author_secret_hash FROM authors WHERE author_secret_hash = ?1")
+                .and_then(|mut stmt| {
+                    let secret_hash = hash_author_secret(auth_secret);
+                    stmt.query_row([&secret_hash], Author::from_row)
+                });
 
             match author_result {
                 Ok(author) => Some(author.id),

@@ -1067,9 +1067,19 @@ async function renderGuests() {
         myGuests.forEach(guest => {
             const gl = templateGuestLi.content.cloneNode(true);
             const nameBtn = gl.querySelector("button#guest-sidebar-name");
+            const nameLabel = gl.querySelector(".guest-sidebar-name");
+            const notificationStatus = gl.querySelector(".guest-notification-status");
             // Display full name (first + last)
             const displayName = `${guest.first} ${guest.last}`.trim() || 'Unnamed Guest';
-            nameBtn.textContent = displayName;
+            nameLabel.textContent = displayName;
+            const isGerman = document.documentElement.lang === 'de';
+            const emailLabel = isGerman ? 'E-Mail' : 'Email';
+            const pushLabel = isGerman ? 'Push' : 'Push';
+            notificationStatus.textContent = `${emailLabel} ${guest.receives_email ? '✓' : '—'} · ${pushLabel} ${guest.receives_push ? '✓' : '—'}`;
+            notificationStatus.setAttribute(
+                'aria-label',
+                `${emailLabel}: ${guest.receives_email ? (isGerman ? 'aktiv' : 'enabled') : (isGerman ? 'inaktiv' : 'disabled')}; ${pushLabel}: ${guest.receives_push ? (isGerman ? 'aktiv' : 'enabled') : (isGerman ? 'inaktiv' : 'disabled')}`
+            );
             nameBtn.addEventListener("click", () => renderGuest(guest.id));
             guests.appendChild(gl);
         });
@@ -1093,13 +1103,18 @@ async function renderGuest(guestId) {
         const firstInput = g.querySelector("input#guest-edit-first");
         const lastInput = g.querySelector("input#guest-edit-last");
         const emailInput = g.querySelector("input#guest-edit-email");
+        const languageInput = g.querySelector("select#guest-edit-language");
         const noteTextarea = g.querySelector("textarea#guest-edit-note");
         
         salutationInput.value = guestDetails.salutation || '';
         firstInput.value = guestDetails.first || '';
         lastInput.value = guestDetails.last || '';
         emailInput.value = guestDetails.email || '';
+        languageInput.value = guestDetails.language || '';
         noteTextarea.value = guestDetails.note || '';
+        const isGerman = document.documentElement.lang === 'de';
+        const notificationStatus = g.querySelector("#guest-notification-status");
+        notificationStatus.textContent = `${isGerman ? 'Benachrichtigungen' : 'Notifications'}: ${isGerman ? 'E-Mail' : 'Email'} ${guestDetails.receives_email ? '✓' : '—'} · Push ${guestDetails.receives_push ? '✓' : '—'}`;
 
         // Show selfcreated badge if applicable
         if (guestDetails.selfcreated) {
@@ -1124,6 +1139,7 @@ async function saveGuest(guestId) {
         const firstInput = document.querySelector("input#guest-edit-first");
         const lastInput = document.querySelector("input#guest-edit-last");
         const emailInput = document.querySelector("input#guest-edit-email");
+        const languageInput = document.querySelector("select#guest-edit-language");
         const noteTextarea = document.querySelector("textarea#guest-edit-note");
         
         if (!firstInput || !lastInput) {
@@ -1145,6 +1161,7 @@ async function saveGuest(guestId) {
             first: firstName,
             last: lastName,
             email: emailInput ? emailInput.value.trim() : '',
+            language: languageInput && languageInput.value ? languageInput.value : null,
             note: noteTextarea ? noteTextarea.value.trim() : ''
         };
 

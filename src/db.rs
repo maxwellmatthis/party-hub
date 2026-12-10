@@ -1,6 +1,11 @@
 use rusqlite::{Connection, Result, Row};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::path::Path;
+
+pub fn hash_author_secret(secret: &str) -> String {
+    format!("{:x}", Sha256::digest(secret.as_bytes()))
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct InvitationTheme {
@@ -61,6 +66,48 @@ mod tests {
             ..InvitationTheme::default()
         };
         assert!(!invalid_kind.is_valid());
+    }
+
+    #[test]
+    fn author_secret_hash_is_a_sha256_digest() {
+        assert_eq!(
+            super::hash_author_secret("secret"),
+            "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b"
+        );
+    }
+
+    #[test]
+    fn database_startup_hashes_and_clears_legacy_author_secrets() {
+        use rusqlite::Connection;
+        use uuid::Uuid;
+
+        let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE authors (id TEXT PRIMARY KEY, name TEXT NOT NULL, author_secret TEXT NOT NULL);
+             ALTER TABLE authors ADD COLUMN author_secret_hash TEXT;
+             INSERT INTO authors (id, name, author_secret) VALUES ('author-1', 'Host', 'legacy-secret');
+             CREATE TABLE guests (id TEXT PRIMARY KEY, language TEXT);",
+        )
+        .unwrap();
+        drop(conn);
+
+        super::prepare_db(db_path.to_str().unwrap()).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        let (legacy_secret, secret_hash): (String, String) = conn
+            .query_row(
+                "SELECT author_secret, author_secret_hash FROM authors WHERE id = 'author-1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+
+        assert!(legacy_secret.is_empty());
+        assert_eq!(secret_hash, super::hash_author_secret("legacy-secret"));
+
+        drop(conn);
+        std::fs::remove_file(db_path).unwrap();
     }
 }
 
@@ -161,6 +208,9 @@ pub struct Guest {
     pub note: String,
     pub author: String,
     pub selfcreated: bool,
+    pub language: Option<String>,
+    pub receives_email: bool,
+    pub receives_push: bool,
 }
 
 impl Guest {
@@ -174,6 +224,9 @@ impl Guest {
             note: row.get("note")?,
             author: row.get("author")?,
             selfcreated: row.get("selfcreated")?,
+            language: row.get("language")?,
+            receives_email: row.get("receives_email")?,
+            receives_push: row.get("receives_push")?,
         })
     }
 
@@ -186,7 +239,10 @@ impl Guest {
             "last": self.last,
             "email": self.email,
             "note": self.note,
-            "selfcreated": self.selfcreated
+            "selfcreated": self.selfcreated,
+            "language": self.language,
+            "receives_email": self.receives_email,
+            "receives_push": self.receives_push
         })
     }
 }
@@ -195,7 +251,7 @@ impl Guest {
 pub struct Author {
     pub id: String,
     pub name: String,
-    pub author_secret: String,
+    pub author_secret_hash: String,
 }
 
 impl Author {
@@ -203,7 +259,7 @@ impl Author {
         Ok(Author {
             id: row.get("id")?,
             name: row.get("name")?,
-            author_secret: row.get("author_secret")?,
+            author_secret_hash: row.get("author_secret_hash")?,
         })
     }
 }
@@ -220,7 +276,7 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         }
     }
 
-    let conn = Connection::open(sqlite_db_path)?;
+    let mut conn = Connection::open(sqlite_db_path)?;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS parties (
@@ -261,7 +317,8 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
             email TEXT NOT NULL DEFAULT '',
             note TEXT NOT NULL DEFAULT '',
             author TEXT NOT NULL,
-            selfcreated BOOLEAN NOT NULL DEFAULT FALSE
+            selfcreated BOOLEAN NOT NULL DEFAULT FALSE,
+            language TEXT
         )",
         (),
     )?;
@@ -270,7 +327,8 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS authors (
             id    TEXT PRIMARY KEY,
             name  TEXT NOT NULL,
-            author_secret TEXT NOT NULL
+            author_secret TEXT NOT NULL DEFAULT '',
+            author_secret_hash TEXT
         )",
         (),
     )?;
@@ -311,5 +369,34 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         (),
     )?;
 
+    migrate_author_secrets(&mut conn)?;
+
     Ok(())
+}
+
+fn migrate_author_secrets(conn: &mut Connection) -> Result<()> {
+    let tx = conn.transaction()?;
+    let authors = {
+        let mut stmt = tx.prepare(
+            "SELECT id, author_secret FROM authors
+             WHERE author_secret_hash IS NULL OR author_secret_hash = ''",
+        )?;
+        stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>>>()?
+    };
+
+    for (author_id, secret) in authors {
+        if !secret.is_empty() {
+            let secret_hash = hash_author_secret(&secret);
+            tx.execute(
+                "UPDATE authors SET author_secret_hash = ?1, author_secret = ''
+                 WHERE id = ?2 AND (author_secret_hash IS NULL OR author_secret_hash = '')",
+                (&secret_hash, &author_id),
+            )?;
+        }
+    }
+
+    tx.commit()
 }

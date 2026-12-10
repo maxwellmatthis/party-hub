@@ -1,4 +1,5 @@
 use crate::config::AppConfig;
+use crate::db::hash_author_secret;
 use actix_web::{HttpResponse, Responder, Scope, get, post, web};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
@@ -29,6 +30,10 @@ async fn create_author_page() -> impl Responder {
         <label>Admin token <input type="password" name="admin_token" required></label>
         <button type="submit">Create Author</button>
     </form>
+    <footer>
+        <p><a href="/">PartyHub</a> &middot; &copy; <span data-copyright-year>2025</span> Maxwell Matthis and Contributors &middot; <a href="https://github.com/maxwellmatthis/party-hub">License and Source Code</a></p>
+    </footer>
+    <script src="/static/copyright.js" defer></script>
 </body>
 </html>"#,
         )
@@ -67,9 +72,10 @@ async fn create_author(
 
     let author_id = Uuid::new_v4().to_string();
     let author_secret = create_author_secret();
+    let author_secret_hash = hash_author_secret(&author_secret);
     let result = conn
-        .prepare("INSERT INTO authors (id, name, author_secret) VALUES (?1, ?2, ?3)")
-        .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret]));
+        .prepare("INSERT INTO authors (id, name, author_secret, author_secret_hash) VALUES (?1, ?2, '', ?3)")
+        .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret_hash]));
 
     match result {
         Ok(_) => HttpResponse::Ok()
@@ -83,6 +89,10 @@ async fn create_author(
     <p>Save this author secret; it is needed to sign in and will not be shown again.</p>
     <p><code>{author_secret}</code></p>
     <p><a href="/admin">Create another author</a></p>
+    <footer>
+        <p><a href="/">PartyHub</a> &middot; &copy; <span data-copyright-year>2025</span> Maxwell Matthis and Contributors &middot; <a href="https://github.com/maxwellmatthis/party-hub">License and Source Code</a></p>
+    </footer>
+    <script src="/static/copyright.js" defer></script>
 </body>
 </html>"#
             )),

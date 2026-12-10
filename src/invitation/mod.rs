@@ -120,6 +120,13 @@ pub async fn invitation_page(
 
     // Detect language from Accept-Language header
     let language = detect_language(&req);
+    let _ = conn
+        .prepare(
+            "UPDATE guests SET language = ?1
+             WHERE id = (SELECT guest_id FROM invitations WHERE id = ?2)
+               AND language IS NULL",
+        )
+        .and_then(|mut stmt| stmt.execute([&language, &id]));
 
     let filename = match language.as_str() {
         "de" => config.page_path("de/invitation_de.html"),
