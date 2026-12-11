@@ -1,7 +1,7 @@
 [package]
 edition = "2024"
 name = "party-hub"
-version = "0.7.0"
+version = "0.8.0"
 
 [dependencies]
 actix-files = "0.6"
@@ -21,3 +21,6 @@ sha2 = "0.10.9"
 time = "0.3"
 uuid = {version = "1.0", features = ["v4"]}
 web-push = "0.11.0"
+rmcp = "3.13.0"
+rmcp-actix-web = "0.13.6"
+yaml_serde = "0.10.7"

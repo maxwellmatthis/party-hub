@@ -15,6 +15,7 @@ pub struct AppConfig {
     pub mail_sendtype: MailSendType,
     pub port: u16,
     pub env_mode: Option<String>,
+    pub mcp_enabled: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -62,6 +63,7 @@ impl AppConfig {
             .unwrap_or(8080);
 
         let env_mode = env::var("ENV").ok();
+        let mcp_enabled = env::var("MCP_ENABLED").is_ok_and(|value| parse_mcp_enabled(&value));
 
         Self {
             web_assets_path,
@@ -77,6 +79,7 @@ impl AppConfig {
             mail_sendtype,
             port,
             env_mode,
+            mcp_enabled,
         }
     }
 
@@ -111,6 +114,10 @@ impl AppConfig {
     }
 }
 
+fn parse_mcp_enabled(value: &str) -> bool {
+    value.eq_ignore_ascii_case("true")
+}
+
 fn load_vapid_key(key_env: &str, path_env: &str) -> String {
     let key = env::var(key_env).ok().or_else(|| {
         env::var(path_env).ok().map(|path| {
@@ -138,5 +145,19 @@ fn join_path(base_path: &str, directory: &str, relative_path: &str) -> String {
         format!("/{}/{}", directory, relative_path)
     } else {
         format!("{}/{}/{}", base_path, directory, relative_path)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_mcp_enabled;
+
+    #[test]
+    fn mcp_is_enabled_only_by_true() {
+        assert!(parse_mcp_enabled("true"));
+        assert!(parse_mcp_enabled("TRUE"));
+        assert!(!parse_mcp_enabled("false"));
+        assert!(!parse_mcp_enabled("1"));
+        assert!(!parse_mcp_enabled(""));
     }
 }

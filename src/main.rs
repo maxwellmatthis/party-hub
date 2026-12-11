@@ -1,4 +1,5 @@
 use actix_files::NamedFile;
+use actix_web::middleware;
 use actix_web::{App, HttpResponse, HttpServer, get, web};
 mod config;
 use crate::config::{AppConfig, MailSendType};
@@ -10,6 +11,7 @@ mod auth;
 mod db;
 mod guest;
 mod invitation;
+mod mcp;
 mod notification;
 mod party;
 
@@ -144,11 +146,15 @@ async fn main() -> std::io::Result<()> {
     }
 
     let server_config = config.clone();
+    let mcp_service = config
+        .mcp_enabled
+        .then(|| mcp::http_service(config.clone()));
 
     HttpServer::new(move || {
-        App::new()
+        let app = App::new()
             .app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(server_config.clone()))
+            .wrap(middleware::from_fn(mcp::require_author))
             .service(serve_service_worker)
             .service(serve_manifest)
             .service(serve_favicon)
@@ -165,7 +171,13 @@ async fn main() -> std::io::Result<()> {
             .service(party::home)
             .service(party::dashboard)
             .service(invitation::register)
-            .service(invitation::invitation_page)
+            .service(invitation::invitation_page);
+
+        if let Some(mcp_service) = &mcp_service {
+            app.service(mcp_service.clone().scope_with_path("/mcp"))
+        } else {
+            app
+        }
     })
     .bind(("0.0.0.0", config.port))?
     .run()
