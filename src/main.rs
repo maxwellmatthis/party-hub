@@ -10,6 +10,7 @@ mod auth;
 mod db;
 mod guest;
 mod invitation;
+mod mcp;
 mod notification;
 mod party;
 
@@ -144,9 +145,12 @@ async fn main() -> std::io::Result<()> {
     }
 
     let server_config = config.clone();
+    let mcp_service = config
+        .mcp_enabled
+        .then(|| mcp::http_service(pool.clone(), config.clone()));
 
     HttpServer::new(move || {
-        App::new()
+        let app = App::new()
             .app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(server_config.clone()))
             .service(serve_service_worker)
@@ -165,7 +169,13 @@ async fn main() -> std::io::Result<()> {
             .service(party::home)
             .service(party::dashboard)
             .service(invitation::register)
-            .service(invitation::invitation_page)
+            .service(invitation::invitation_page);
+
+        if let Some(mcp_service) = &mcp_service {
+            app.service(mcp_service.clone().scope_with_path("/mcp"))
+        } else {
+            app
+        }
     })
     .bind(("0.0.0.0", config.port))?
     .run()

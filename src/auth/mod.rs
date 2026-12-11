@@ -87,27 +87,19 @@ pub fn is_authenticated_as_author(
     db: &Pool<SqliteConnectionManager>,
 ) -> Option<String> {
     if let Some(cookie) = req.cookie("auth_token") {
-        let auth_secret = cookie.value();
-
-        // Validate the token against the database
-        if let Ok(conn) = db.get() {
-            let author_result = conn
-                .prepare("SELECT id, name, author_secret_hash FROM authors WHERE author_secret_hash = ?1")
-                .and_then(|mut stmt| {
-                    let secret_hash = hash_author_secret(auth_secret);
-                    stmt.query_row([&secret_hash], Author::from_row)
-                });
-
-            match author_result {
-                Ok(author) => Some(author.id),
-                Err(_) => None,
-            }
-        } else {
-            None
-        }
+        author_id_from_secret(cookie.value(), db)
     } else {
         None
     }
+}
+
+pub fn author_id_from_secret(secret: &str, db: &Pool<SqliteConnectionManager>) -> Option<String> {
+    let conn = db.get().ok()?;
+    let secret_hash = hash_author_secret(secret);
+    conn.prepare("SELECT id, name, author_secret_hash FROM authors WHERE author_secret_hash = ?1")
+        .and_then(|mut stmt| stmt.query_row([&secret_hash], Author::from_row))
+        .ok()
+        .map(|author| author.id)
 }
 
 pub fn subroutes() -> Scope {

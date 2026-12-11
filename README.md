@@ -161,6 +161,8 @@ the corresponding `*_VAPID_KEY_PATH` variable is used to load the key from a fil
   - `MAIL_SENDTYPE=direct`: Use direct SMTP (send directly to recipient's server)
   - If not set: Automatically detects and uses available method (client preferred)
   - => **Also see [Email Notification Setup](#email-notifications-setup-optional) below for more options.
+- **`MCP_ENABLED`**: Set to `true` to enable the MCP Streamable HTTP endpoint at `/mcp` (default: `false`).
+  - Use the HTTP `Authorization` header with an author secret or invitation ID. Author secrets can list and inspect their parties and guests; invitation IDs can inspect their own invitation.
 
 ## VAPID Keys Generation
 
