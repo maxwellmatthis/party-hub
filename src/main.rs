@@ -1,4 +1,5 @@
 use actix_files::NamedFile;
+use actix_web::middleware;
 use actix_web::{App, HttpResponse, HttpServer, get, web};
 mod config;
 use crate::config::{AppConfig, MailSendType};
@@ -147,12 +148,13 @@ async fn main() -> std::io::Result<()> {
     let server_config = config.clone();
     let mcp_service = config
         .mcp_enabled
-        .then(|| mcp::http_service(pool.clone(), config.clone()));
+        .then(|| mcp::http_service(config.clone()));
 
     HttpServer::new(move || {
         let app = App::new()
             .app_data(web::Data::new(pool.clone()))
             .app_data(web::Data::new(server_config.clone()))
+            .wrap(middleware::from_fn(mcp::require_author))
             .service(serve_service_worker)
             .service(serve_manifest)
             .service(serve_favicon)

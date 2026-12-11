@@ -162,7 +162,53 @@ the corresponding `*_VAPID_KEY_PATH` variable is used to load the key from a fil
   - If not set: Automatically detects and uses available method (client preferred)
   - => **Also see [Email Notification Setup](#email-notifications-setup-optional) below for more options.
 - **`MCP_ENABLED`**: Set to `true` to enable the MCP Streamable HTTP endpoint at `/mcp` (default: `false`).
-  - The `api_request` tool proxies documented API operations; `get_api_documentation` describes available routes and request bodies. Author secrets can use author-only routes, while an invitation ID can read or respond to that invitation. Guest IDs are not credentials.
+  - Every MCP request requires a valid author token in the `Authorization` header using the `Bearer` scheme. Cookies and invitation or guest IDs are not accepted as MCP credentials.
+  - `api_request` proxies the API operations in the OpenAPI document; `get_api_documentation` lists their routes, methods, and schemas. MCP checks the author token, while the existing API handlers continue to enforce authorization for each operation.
+
+### Connecting an MCP Client
+
+Configure your MCP client to connect to `https://<your-party-hub-host>/mcp` using Streamable HTTP, and send your Party Hub author token as an authorization header:
+
+```json
+{
+  "mcpServers": {
+    "party-hub": {
+      "url": "https://<your-party-hub-host>/mcp",
+      "headers": {
+        "Authorization": "<TOKEN_SCHEME> <AUTHOR_TOKEN>"
+      }
+    }
+  }
+}
+```
+
+Once connected, call `get_api_documentation` to discover the current API. For `api_request`, provide request bodies as JSON values (objects, arrays, numbers, booleans, or strings) matching the documented schema—not as a string containing serialized JSON. For example, updating a party with a complete invitation configuration:
+
+```json
+{
+  "method": "PUT",
+  "path": "/parties/<party-id>",
+  "body": {
+    "name": "Summer Picnic",
+    "date": "2027-07-18",
+    "duration": 4,
+    "location": "Riverside Park",
+    "respond_until": "2027-07-10",
+    "frozen": false,
+    "public": false,
+    "max_guests": 24,
+    "theme": {
+      "kind": "birthday",
+      "color_a": "#fff4d6",
+      "color_b": "#222222"
+    },
+    "invitation_blocks": "[{\"template\":\"attendance\",\"content\":\"Can you join us?\"}]",
+    "changelog": "Updated the date, venue, and RSVP details."
+  }
+}
+```
+
+The outer `body` is a JSON object following the `PartyUpdate` schema. The API currently defines `invitation_blocks` itself as a string containing a JSON array, so that one property is intentionally a string.
 
 ## VAPID Keys Generation
 

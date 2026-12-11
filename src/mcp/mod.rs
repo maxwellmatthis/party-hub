@@ -1,6 +1,12 @@
-use crate::auth::author_id_from_secret;
-use crate::config::AppConfig;
-use actix_web::HttpRequest;
+use crate::{auth::author_id_from_secret, config::AppConfig};
+use actix_web::{
+    Error, HttpRequest, HttpResponse,
+    body::{BoxBody, MessageBody},
+    dev::{ServiceRequest, ServiceResponse},
+    middleware::Next,
+    web,
+};
+use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use rmcp::{
     ErrorData as McpError, RoleServer, ServerHandler,
@@ -14,68 +20,24 @@ use rmcp_actix_web::transport::{
     LocalSessionManager, StreamableHttpService, on_request_extensions,
 };
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Value as JsonValue, json};
 use std::{sync::Arc, time::Duration};
+use yaml_serde::Value as YamlValue;
 
 const API_DOCUMENTATION: &str = include_str!("../../openapi.yaml");
-
-const API_OPERATIONS: &[(&str, &str, bool)] = &[
-    ("GET", "/parties", true),
-    ("POST", "/parties", true),
-    ("GET", "/parties/{party_id}", true),
-    ("PUT", "/parties/{party_id}", true),
-    ("DELETE", "/parties/{party_id}", true),
-    ("GET", "/parties/{party_id}/responses", true),
-    ("POST", "/parties/{party_id}/guests/{guest_id}", true),
-    ("DELETE", "/parties/{party_id}/guests/{guest_id}", true),
-    (
-        "PUT",
-        "/parties/{party_id}/guests/{guest_id}/organizer",
-        true,
-    ),
-    (
-        "DELETE",
-        "/parties/{party_id}/guests/{guest_id}/organizer",
-        true,
-    ),
-    ("POST", "/parties/{party_id}/public-guests", false),
-    ("GET", "/parties/{party_id}/secret-santa", true),
-    ("POST", "/parties/{party_id}/secret-santa/shuffle", true),
-    ("PUT", "/parties/{party_id}/secret-santa/assignments", true),
-    ("GET", "/guests", true),
-    ("POST", "/guests", true),
-    ("GET", "/guests/{guest_id}", true),
-    ("PUT", "/guests/{guest_id}", true),
-    ("DELETE", "/guests/{guest_id}", true),
-    ("GET", "/invitations/{invitation_id}", false),
-    ("POST", "/invitations/{invitation_id}", false),
-    ("GET", "/invitations/{invitation_id}/calendar", false),
-    ("GET", "/notifications/vapid-public-key", false),
-    (
-        "POST",
-        "/notifications/guests/{guest_id}/subscriptions",
-        false,
-    ),
-    (
-        "PUT",
-        "/notifications/guests/{guest_id}/subscriptions",
-        false,
-    ),
+const HTTP_METHODS: &[&str] = &[
+    "get", "post", "put", "delete", "patch", "options", "head", "trace",
 ];
+
+type ApiOperations = Vec<(String, String)>;
 
 #[derive(Clone)]
 struct McpCredential(String);
 
 #[derive(Clone)]
-enum CredentialKind {
-    Author,
-    Invitation(String),
-}
-
-#[derive(Clone)]
 pub(crate) struct PartyHubServer {
-    pool: r2d2::Pool<SqliteConnectionManager>,
     port: u16,
+    api_operations: Arc<ApiOperations>,
     #[allow(dead_code)]
     tool_router: ToolRouter<PartyHubServer>,
 }
@@ -85,18 +47,43 @@ struct ApiRequest {
     #[schemars(description = "HTTP method for an operation in the API documentation.")]
     method: String,
     #[schemars(
-        description = "API path relative to /api, such as /parties or /invitations/<invitation_id>."
+        description = "API path relative to /api, such as /parties or /parties/{party_id}."
     )]
     path: String,
-    #[schemars(description = "Optional JSON request body for POST and PUT operations.")]
-    body: Option<Value>,
+    #[schemars(
+        description = "Optional JSON request body. Provide any request schema as a JSON value, following the matching OpenAPI schema."
+    )]
+    body: Option<JsonValue>,
 }
 
-pub(crate) fn http_service(
-    pool: r2d2::Pool<SqliteConnectionManager>,
-    config: AppConfig,
-) -> StreamableHttpService<PartyHubServer> {
-    let service_pool = pool.clone();
+pub async fn require_author(
+    request: ServiceRequest,
+    next: Next<impl MessageBody + 'static>,
+) -> Result<ServiceResponse<BoxBody>, Error> {
+    let path = request.path();
+    if (path == "/mcp" || path.starts_with("/mcp/"))
+        && !request
+            .app_data::<web::Data<Pool<SqliteConnectionManager>>>()
+            .is_some_and(|pool| valid_author_request(request.request(), pool))
+    {
+        return Ok(request
+            .into_response(HttpResponse::Unauthorized().finish())
+            .map_into_boxed_body());
+    }
+
+    next.call(request)
+        .await
+        .map(ServiceResponse::map_into_boxed_body)
+}
+
+fn valid_author_request(request: &HttpRequest, pool: &Pool<SqliteConnectionManager>) -> bool {
+    request_credential(request)
+        .is_some_and(|credential| author_id_from_secret(&credential, pool).is_some())
+}
+
+pub(crate) fn http_service(config: AppConfig) -> StreamableHttpService<PartyHubServer> {
+    let operations =
+        Arc::new(parse_api_operations(API_DOCUMENTATION).expect("Invalid OpenAPI document"));
     let allowed_hosts = base_url_authority(&config.base_url)
         .map(|authority| vec![authority])
         .unwrap_or_else(|| vec!["localhost".to_string()]);
@@ -104,8 +91,8 @@ pub(crate) fn http_service(
     StreamableHttpService::builder()
         .service_factory(Arc::new(move || {
             Ok(PartyHubServer {
-                pool: service_pool.clone(),
                 port: config.port,
+                api_operations: Arc::clone(&operations),
                 tool_router: PartyHubServer::tool_router(),
             })
         }))
@@ -132,35 +119,50 @@ fn base_url_authority(base_url: &str) -> Option<String> {
 }
 
 fn request_credential(request: &HttpRequest) -> Option<String> {
-    if let Some(value) = request
+    let value = request
         .headers()
-        .get(actix_web::http::header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        && let Some((scheme, token)) = value.split_once(' ')
-        && scheme.eq_ignore_ascii_case("bearer")
-        && !token.trim().is_empty()
-    {
-        return Some(token.trim().to_string());
-    }
+        .get(actix_web::http::header::AUTHORIZATION)?
+        .to_str()
+        .ok()?;
+    let (scheme, token) = value.split_once(' ')?;
+    (scheme.eq_ignore_ascii_case("bearer") && !token.trim().is_empty())
+        .then(|| token.trim().to_string())
+}
 
-    request
-        .cookie("auth_token")
-        .map(|cookie| cookie.value().to_string())
+fn parse_api_operations(yaml: &str) -> Result<ApiOperations, yaml_serde::Error> {
+    let document: YamlValue = yaml_serde::from_str(yaml)?;
+    let paths = document
+        .get("paths")
+        .and_then(YamlValue::as_mapping)
+        .expect("OpenAPI document must contain paths");
+
+    Ok(paths
+        .iter()
+        .flat_map(|(path, methods)| {
+            methods.as_mapping().into_iter().flat_map(move |methods| {
+                methods.iter().filter_map(move |(method, _)| {
+                    let method = method.as_str()?;
+                    let path = path.as_str()?;
+                    HTTP_METHODS
+                        .contains(&method.to_ascii_lowercase().as_str())
+                        .then(|| (method.to_ascii_uppercase(), path.to_string()))
+                })
+            })
+        })
+        .collect())
 }
 
 fn valid_api_path(path: &str) -> bool {
-    if !path.starts_with('/') || path.starts_with("//") {
-        return false;
-    }
-
-    path.split('/').skip(1).all(|segment| {
-        !segment.is_empty()
-            && segment != "."
-            && segment != ".."
-            && segment
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-    })
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && path.split('/').skip(1).all(|segment| {
+            !segment.is_empty()
+                && segment != "."
+                && segment != ".."
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        })
 }
 
 fn path_matches(pattern: &str, path: &str) -> bool {
@@ -183,47 +185,11 @@ fn path_matches(pattern: &str, path: &str) -> bool {
             })
 }
 
-fn api_operation(method: &str, path: &str) -> Option<bool> {
-    API_OPERATIONS
+fn api_operation<'a>(operations: &'a ApiOperations, method: &str, path: &str) -> Option<&'a str> {
+    operations
         .iter()
-        .find(|(allowed_method, pattern, _)| {
-            *allowed_method == method && path_matches(pattern, path)
-        })
-        .map(|(_, _, requires_author)| *requires_author)
-}
-
-fn invitation_operation_matches(method: &str, path: &str, invitation_id: &str) -> bool {
-    (method == "GET" || method == "POST") && path == format!("/invitations/{invitation_id}")
-        || method == "GET" && path == format!("/invitations/{invitation_id}/calendar")
-}
-
-fn classify_credential(
-    pool: &r2d2::Pool<SqliteConnectionManager>,
-    credential: &str,
-) -> Result<CredentialKind, McpError> {
-    if author_id_from_secret(credential, pool).is_some() {
-        return Ok(CredentialKind::Author);
-    }
-
-    let conn = pool
-        .get()
-        .map_err(|_| McpError::internal_error("Database connection failed", None))?;
-    let is_invitation = conn
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM invitations WHERE id = ?1)",
-            [credential],
-            |row| row.get::<_, bool>(0),
-        )
-        .map_err(|_| McpError::internal_error("Database query failed", None))?;
-
-    if is_invitation {
-        Ok(CredentialKind::Invitation(credential.to_string()))
-    } else {
-        Err(McpError::invalid_request(
-            "Credential must be a valid author secret or invitation ID; guest IDs are not credentials",
-            None,
-        ))
-    }
+        .find(|(allowed_method, pattern)| allowed_method == method && path_matches(pattern, path))
+        .map(|(_, pattern)| pattern.as_str())
 }
 
 impl PartyHubServer {
@@ -245,57 +211,25 @@ impl PartyHubServer {
                 None,
             ));
         }
-        if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "DELETE") {
+        if request.body.is_some() && !matches!(method.as_str(), "POST" | "PUT" | "PATCH") {
             return Err(McpError::invalid_params(
-                "Only GET, POST, PUT, and DELETE are supported",
+                "Only POST, PUT, or PATCH operations accept a JSON body",
                 None,
             ));
         }
-        if request.body.is_some() && !matches!(method.as_str(), "POST" | "PUT") {
+        if api_operation(&self.api_operations, &method, &request.path).is_none() {
             return Err(McpError::invalid_params(
-                "Only POST and PUT operations accept a JSON body",
-                None,
-            ));
-        }
-        let requires_author = api_operation(&method, &request.path).ok_or_else(|| {
-            McpError::invalid_params(
                 "This method and path are not a documented Party Hub API operation",
                 None,
-            )
-        })?;
-
-        let credential_kind = Self::credential(&context)
-            .map(|credential| classify_credential(&self.pool, credential))
-            .transpose()?;
-
-        if requires_author && !matches!(credential_kind, Some(CredentialKind::Author)) {
-            return Err(McpError::invalid_request(
-                "This API operation requires an author secret",
-                None,
             ));
         }
 
-        if request.path.starts_with("/invitations/") {
-            let Some(CredentialKind::Invitation(invitation_id)) = &credential_kind else {
-                return Err(McpError::invalid_request(
-                    "Invitation operations require the matching invitation ID credential",
-                    None,
-                ));
-            };
-            if !invitation_operation_matches(&method, &request.path, invitation_id) {
-                return Err(McpError::invalid_request(
-                    "Invitation credentials can only access their own invitation and calendar",
-                    None,
-                ));
-            }
-        }
-
-        let credential = Self::credential(&context).map(str::to_string);
+        let credential = Self::credential(&context)
+            .ok_or_else(|| McpError::invalid_request("A valid author token is required", None))?
+            .to_string();
         let port = self.port;
-        let path = request.path;
-        let body = request.body;
         let response = actix_web::rt::task::spawn_blocking(move || {
-            proxy_api_request(port, &method, &path, body, credential.as_deref())
+            proxy_api_request(port, &method, &request.path, request.body, &credential)
         })
         .await
         .map_err(|_| McpError::internal_error("API request task failed", None))?
@@ -311,9 +245,9 @@ fn proxy_api_request(
     port: u16,
     method: &str,
     path: &str,
-    body: Option<Value>,
-    credential: Option<&str>,
-) -> Result<Value, curl::Error> {
+    body: Option<JsonValue>,
+    credential: &str,
+) -> Result<JsonValue, curl::Error> {
     let mut easy = curl::easy::Easy::new();
     easy.url(&format!("http://127.0.0.1:{port}/api{path}"))?;
     easy.proxy("")?;
@@ -322,12 +256,10 @@ fn proxy_api_request(
     easy.timeout(Duration::from_secs(10))?;
     easy.follow_location(false)?;
     easy.custom_request(method)?;
+    easy.cookie(&format!("auth_token={credential}"))?;
 
     let mut headers = curl::easy::List::new();
     headers.append("Accept: application/json, text/calendar")?;
-    if let Some(credential) = credential {
-        headers.append(&format!("Cookie: auth_token={credential}"))?;
-    }
     let body = body.map(|value| value.to_string());
     if let Some(body) = &body {
         headers.append("Content-Type: application/json")?;
@@ -349,9 +281,9 @@ fn proxy_api_request(
     let content_type = easy.content_type()?.unwrap_or_default().to_string();
     let body = String::from_utf8_lossy(&response_body).into_owned();
     let body = if content_type.starts_with("application/json") {
-        serde_json::from_str(&body).unwrap_or(Value::String(body))
+        serde_json::from_str(&body).unwrap_or(JsonValue::String(body))
     } else {
-        Value::String(body)
+        JsonValue::String(body)
     };
 
     Ok(json!({
@@ -364,7 +296,7 @@ fn proxy_api_request(
 #[tool_router]
 impl PartyHubServer {
     #[tool(
-        description = "Call a documented Party Hub API operation. See the get_api_documentation tool for every route, method, request schema, and behavior. Provide an author secret or invitation ID in the HTTP authorization header; API authorization and validation are enforced by the existing handlers."
+        description = "Call a documented Party Hub API operation. Provide method and path from get_api_documentation. If the operation has a request schema, supply body as a JSON value that matches that schema; do not send a string containing JSON."
     )]
     async fn api_request(
         &self,
@@ -375,7 +307,7 @@ impl PartyHubServer {
     }
 
     #[tool(
-        description = "Read the Party Hub OpenAPI document to discover supported API routes, request schemas, and descriptions."
+        description = "Read the Party Hub OpenAPI document to discover supported API routes, methods, request schemas, and descriptions."
     )]
     fn get_api_documentation(&self) -> Result<CallToolResult, McpError> {
         Ok(CallToolResult::success(vec![ContentBlock::text(
@@ -392,17 +324,17 @@ impl ServerHandler for PartyHubServer {
                 "party-hub",
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions("Party Hub exposes its documented API through api_request. Call get_api_documentation first to discover operations. Use an author secret for author management, or an invitation ID for that invitation's details, calendar, and responses. Guest IDs are not credentials.")
+            .with_instructions("Every request to this MCP server requires a valid Party Hub author secret in the authorization header. Use api_request for documented API operations and provide request schemas as JSON values. Call get_api_documentation to discover methods, paths, and schemas.")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        API_OPERATIONS, CredentialKind, api_operation, base_url_authority, classify_credential,
-        invitation_operation_matches, path_matches, request_credential, valid_api_path,
+        API_DOCUMENTATION, api_operation, base_url_authority, parse_api_operations,
+        request_credential, valid_api_path,
     };
-    use actix_web::test;
+    use actix_web::{App, http::StatusCode, middleware, test, web};
     use r2d2::Pool;
     use r2d2_sqlite::SqliteConnectionManager;
     use rusqlite::Connection;
@@ -418,68 +350,7 @@ mod tests {
     }
 
     #[actix_web::test]
-    async fn mcp_credentials_accept_bearer_tokens_and_author_cookies() {
-        let auth_request = test::TestRequest::default()
-            .insert_header((
-                "Authorization",
-                format!("{} {}", concat!("Be", "arer"), "author-secret"),
-            ))
-            .to_http_request();
-        assert_eq!(
-            request_credential(&auth_request).as_deref(),
-            Some("author-secret")
-        );
-
-        let cookie = test::TestRequest::default()
-            .cookie(actix_web::cookie::Cookie::new(
-                "auth_token",
-                "author-secret",
-            ))
-            .to_http_request();
-        assert_eq!(
-            request_credential(&cookie).as_deref(),
-            Some("author-secret")
-        );
-    }
-
-    #[actix_web::test]
-    async fn api_proxy_only_accepts_documented_paths_and_methods() {
-        assert!(valid_api_path("/parties/party-1/guests/guest_1"));
-        assert!(!valid_api_path("/parties/../admin"));
-        assert!(!valid_api_path("//example.com/api/parties"));
-        assert!(!valid_api_path("/parties?secret=value"));
-        assert!(path_matches(
-            "/invitations/{invitation_id}",
-            "/invitations/invitation-1"
-        ));
-        assert!(!path_matches(
-            "/invitations/{invitation_id}",
-            "/invitations/invitation-1/calendar"
-        ));
-        assert_eq!(
-            api_operation("POST", "/invitations/invitation-1"),
-            Some(false)
-        );
-        assert_eq!(
-            api_operation("POST", "/parties/party-1/guests/guest-1"),
-            Some(true)
-        );
-        assert_eq!(api_operation("DELETE", "/admin"), None);
-        assert!(API_OPERATIONS.len() >= 20);
-        assert!(invitation_operation_matches(
-            "POST",
-            "/invitations/invitation-1",
-            "invitation-1"
-        ));
-        assert!(!invitation_operation_matches(
-            "POST",
-            "/invitations/invitation-2",
-            "invitation-1"
-        ));
-    }
-
-    #[actix_web::test]
-    async fn guest_ids_are_not_accepted_as_mcp_credentials() {
+    async fn only_bearer_author_tokens_can_access_mcp_routes() {
         let db_path = std::env::temp_dir().join(format!("party-hub-mcp-{}.db", Uuid::new_v4()));
         crate::db::prepare_db(db_path.to_str().unwrap()).unwrap();
 
@@ -490,38 +361,88 @@ mod tests {
             [crate::db::hash_author_secret("author-secret")],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO guests (id, salutation, first, last, author)
-             VALUES ('guest-1', '', 'Guest', 'One', 'author-1')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO parties (id, name, author, invitation_blocks)
-             VALUES ('party-1', 'Private', 'author-1', '[]')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO invitations (id, guest_id, party_id, invitation_block_answers)
-             VALUES ('invitation-1', 'guest-1', 'party-1', '{}')",
-            [],
-        )
-        .unwrap();
         drop(conn);
 
         let pool = Pool::new(SqliteConnectionManager::file(&db_path)).unwrap();
-        assert!(matches!(
-            classify_credential(&pool, "author-secret").unwrap(),
-            CredentialKind::Author
-        ));
-        assert!(matches!(
-            classify_credential(&pool, "invitation-1").unwrap(),
-            CredentialKind::Invitation(id) if id == "invitation-1"
-        ));
-        assert!(classify_credential(&pool, "guest-1").is_err());
+        let app = test::init_service(
+            App::new()
+                .app_data(web::Data::new(pool.clone()))
+                .wrap(middleware::from_fn(super::require_author))
+                .route("/mcp/", web::get().to(|| async { "ok" })),
+        )
+        .await;
+
+        let unauthorized =
+            test::call_service(&app, test::TestRequest::get().uri("/mcp/").to_request()).await;
+        assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
+
+        let cookie_only = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/mcp/")
+                .cookie(actix_web::cookie::Cookie::new(
+                    "auth_token",
+                    "author-secret",
+                ))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(cookie_only.status(), StatusCode::UNAUTHORIZED);
+
+        let valid = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/mcp/")
+                .insert_header((
+                    "Authorization",
+                    format!("{} {}", concat!("Be", "arer"), "author-secret"),
+                ))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(valid.status(), StatusCode::OK);
 
         drop(pool);
         std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[actix_web::test]
+    async fn api_operations_are_parsed_from_the_openapi_document() {
+        let operations = parse_api_operations(API_DOCUMENTATION).unwrap();
+        assert!(operations.len() >= 20);
+        assert!(
+            api_operation(&operations, "POST", "/parties/{party_id}/guests/{guest_id}").is_some()
+        );
+        assert!(api_operation(&operations, "POST", "/admin").is_none());
+    }
+
+    #[actix_web::test]
+    async fn api_proxy_paths_reject_unsafe_paths() {
+        assert!(valid_api_path("/parties/party-1/guests/guest_1"));
+        assert!(!valid_api_path("/parties/../admin"));
+        assert!(!valid_api_path("//example.com/api/parties"));
+        assert!(!valid_api_path("/parties?secret=value"));
+    }
+
+    #[actix_web::test]
+    async fn mcp_credentials_only_accept_the_authorization_header() {
+        let request = test::TestRequest::default()
+            .insert_header((
+                "Authorization",
+                format!("{} {}", concat!("Be", "arer"), "author-secret"),
+            ))
+            .to_http_request();
+        assert_eq!(
+            request_credential(&request).as_deref(),
+            Some("author-secret")
+        );
+
+        let cookie = test::TestRequest::default()
+            .cookie(actix_web::cookie::Cookie::new(
+                "auth_token",
+                "author-secret",
+            ))
+            .to_http_request();
+        assert_eq!(request_credential(&cookie), None);
     }
 }
