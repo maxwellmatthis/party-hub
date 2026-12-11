@@ -22,7 +22,12 @@ async fn create_author_page() -> impl Responder {
         .body(
             r#"<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Create Author</title></head>
+<head><meta charset="utf-8"><title>Create Author</title>
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/logo/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/logo/favicon-32.png">
+    <link rel="icon" type="image/x-icon" href="/static/logo/favicon.ico">
+    <link rel="apple-touch-icon" href="/static/logo/logo.png">
+    <link rel="manifest" href="/manifest.json"></head>
 <body>
     <h1>Create Author</h1>
     <form action="/admin/create-author" method="post">
@@ -83,7 +88,12 @@ async fn create_author(
             .body(format!(
                 r#"<!doctype html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Author Created</title></head>
+<head><meta charset="utf-8"><title>Author Created</title>
+    <link rel="icon" type="image/png" sizes="16x16" href="/static/logo/favicon-16.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="/static/logo/favicon-32.png">
+    <link rel="icon" type="image/x-icon" href="/static/logo/favicon.ico">
+    <link rel="apple-touch-icon" href="/static/logo/logo.png">
+    <link rel="manifest" href="/manifest.json"></head>
 <body>
     <h1>Author created</h1>
     <p>Save this author secret; it is needed to sign in and will not be shown again.</p>
