@@ -764,6 +764,15 @@ aside section.collapsed div#guests {
     transform: translateY(-1px);
 }
 
+.secret-santa-assignment.excluded {
+    opacity: 0.65;
+}
+
+.secret-santa-assignment button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+
 .secret-santa-assignment > label {
     flex: 1;
     margin: 0;

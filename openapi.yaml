@@ -205,12 +205,38 @@ paths:
       - $ref: "#/components/parameters/PartyId"
     post:
       operationId: shuffleSecretSanta
-      summary: Randomly assign each party guest to another guest
+      summary: Randomly assign participating party guests to each other
       security:
         - authToken: []
       responses:
         "200":
           description: Assignments shuffled
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /parties/{party_id}/secret-santa/participation/{guest_id}:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+      - name: guest_id
+        in: path
+        required: true
+        schema:
+          type: string
+    put:
+      operationId: updateSecretSantaParticipation
+      summary: Include or exclude a party guest from Secret Santa
+      security:
+        - authToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretSantaParticipationUpdate"
+      responses:
+        "200":
+          description: Participation updated
         "400":
           $ref: "#/components/responses/Error"
         "401":
@@ -607,7 +633,13 @@ components:
         giver_name: {type: string}
         receiver_id: {type: [string, "null"]}
         receiver_name: {type: string}
-      required: [giver_id, giver_name, receiver_id, receiver_name]
+        participating: {type: boolean}
+      required: [giver_id, giver_name, receiver_id, receiver_name, participating]
+    SecretSantaParticipationUpdate:
+      type: object
+      properties:
+        participating: {type: boolean}
+      required: [participating]
     SecretSantaAssignmentUpdate:
       type: object
       properties:

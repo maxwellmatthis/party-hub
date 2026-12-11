@@ -369,6 +369,17 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         (),
     )?;
 
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS secret_santa_exclusions (
+            party_id TEXT NOT NULL,
+            guest_id TEXT NOT NULL,
+            PRIMARY KEY (party_id, guest_id),
+            FOREIGN KEY (party_id) REFERENCES parties(id),
+            FOREIGN KEY (guest_id) REFERENCES guests(id)
+        )",
+        (),
+    )?;
+
     migrate_author_secrets(&mut conn)?;
 
     Ok(())
