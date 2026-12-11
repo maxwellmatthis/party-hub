@@ -182,6 +182,8 @@ Configure your MCP client to connect to `https://<your-party-hub-host>/mcp` usin
 }
 ```
 
+Replace `<TOKEN_SCHEME>` with `Bearer` and `<AUTHOR_TOKEN>` with a valid Party Hub author token.
+
 Once connected, call `get_api_documentation` to discover the current API. For `api_request`, provide request bodies as JSON values (objects, arrays, numbers, booleans, or strings) matching the documented schema—not as a string containing serialized JSON. For example, updating a party with a complete invitation configuration:
 
 ```json

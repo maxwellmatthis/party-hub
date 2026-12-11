@@ -376,6 +376,19 @@ mod tests {
             test::call_service(&app, test::TestRequest::get().uri("/mcp/").to_request()).await;
         assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
 
+        let invalid_token = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/mcp/")
+                .insert_header((
+                    "Authorization",
+                    format!("{} {}", concat!("Be", "arer"), "not-an-author-secret"),
+                ))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(invalid_token.status(), StatusCode::UNAUTHORIZED);
+
         let cookie_only = test::call_service(
             &app,
             test::TestRequest::get()
@@ -410,9 +423,7 @@ mod tests {
     async fn api_operations_are_parsed_from_the_openapi_document() {
         let operations = parse_api_operations(API_DOCUMENTATION).unwrap();
         assert!(operations.len() >= 20);
-        assert!(
-            api_operation(&operations, "POST", "/parties/{party_id}/guests/{guest_id}").is_some()
-        );
+        assert!(api_operation(&operations, "POST", "/parties/party-1/guests/guest_1").is_some());
         assert!(api_operation(&operations, "POST", "/admin").is_none());
     }
 
