@@ -917,7 +917,11 @@ async fn get_secret_santa_assignments(
         Ok(true) => {
             let conn = pool.get().unwrap();
             let result = conn.prepare(
-                "SELECT giver.id, giver.first, giver.last, a.receiver_id, receiver.first, receiver.last
+                "SELECT giver.id, giver.first, giver.last, a.receiver_id, receiver.first, receiver.last,
+                        NOT EXISTS (
+                            SELECT 1 FROM secret_santa_exclusions e
+                            WHERE e.party_id = i.party_id AND e.guest_id = giver.id
+                        )
                  FROM invitations i
                  JOIN guests giver ON giver.id = i.guest_id
                  LEFT JOIN secret_santa_assignments a ON a.party_id = i.party_id AND a.giver_id = giver.id
@@ -928,7 +932,8 @@ async fn get_secret_santa_assignments(
                     "giver_id": row.get::<_, String>(0)?,
                     "giver_name": format!("{} {}", row.get::<_, String>(1)?, row.get::<_, String>(2)?).trim().to_string(),
                     "receiver_id": row.get::<_, Option<String>>(3)?,
-                    "receiver_name": row.get::<_, Option<String>>(4)?.unwrap_or_default() + " " + &row.get::<_, Option<String>>(5)?.unwrap_or_default()
+                    "receiver_name": row.get::<_, Option<String>>(4)?.unwrap_or_default() + " " + &row.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                    "participating": row.get::<_, bool>(6)?
                 })))?.filter_map(|row| row.ok()).collect::<Vec<_>>();
                 Ok(rows)
             });
@@ -967,7 +972,13 @@ async fn shuffle_secret_santa(
     }
     let conn = pool.get().unwrap();
     let guests = conn
-        .prepare("SELECT guest_id FROM invitations WHERE party_id = ?1 ORDER BY random()")
+        .prepare(
+            "SELECT i.guest_id FROM invitations i
+             LEFT JOIN secret_santa_exclusions e
+                ON e.party_id = i.party_id AND e.guest_id = i.guest_id
+             WHERE i.party_id = ?1 AND e.guest_id IS NULL
+             ORDER BY random()",
+        )
         .and_then(|mut stmt| {
             stmt.query_map([&party_id], |row| row.get::<_, String>(0))
                 .map(|rows| rows.filter_map(|row| row.ok()).collect::<Vec<_>>())
@@ -1008,6 +1019,80 @@ async fn shuffle_secret_santa(
 }
 
 #[derive(Deserialize)]
+struct SecretSantaParticipationForm {
+    participating: bool,
+}
+
+#[put("/{party_id}/secret-santa/participation/{guest_id}")]
+async fn update_secret_santa_participation(
+    path: web::Path<PartyGuestPath>,
+    form: web::Json<SecretSantaParticipationForm>,
+    pool: web::Data<Pool<SqliteConnectionManager>>,
+    req: HttpRequest,
+) -> impl Responder {
+    let path = path.into_inner();
+    let author_id = match is_authenticated_as_author(&req, &pool) {
+        Some(id) => id,
+        None => {
+            return HttpResponse::Unauthorized().json(json!({"error": "Authentication required"}));
+        }
+    };
+    if !matches!(
+        verify_party_ownership(&pool, &path.party_id, &author_id),
+        Ok(true)
+    ) {
+        return HttpResponse::Forbidden()
+            .json(json!({"error": "Party not found or access denied"}));
+    }
+
+    let conn = pool.get().unwrap();
+    let is_party_guest = conn
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM invitations WHERE party_id = ?1 AND guest_id = ?2)",
+            rusqlite::params![&path.party_id, &path.guest_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap_or(false);
+    if !is_party_guest {
+        return HttpResponse::BadRequest()
+            .json(json!({"error": "Guest must belong to this party"}));
+    }
+
+    let tx = conn.unchecked_transaction().unwrap();
+    let update_result = if form.participating {
+        tx.execute(
+            "DELETE FROM secret_santa_exclusions WHERE party_id = ?1 AND guest_id = ?2",
+            rusqlite::params![&path.party_id, &path.guest_id],
+        )
+    } else {
+        tx.execute(
+            "INSERT INTO secret_santa_exclusions (party_id, guest_id) VALUES (?1, ?2)
+             ON CONFLICT(party_id, guest_id) DO NOTHING",
+            rusqlite::params![&path.party_id, &path.guest_id],
+        )
+    };
+    if update_result.is_err()
+        || tx
+            .execute(
+                "DELETE FROM secret_santa_assignments WHERE party_id = ?1",
+                [&path.party_id],
+            )
+            .is_err()
+    {
+        return HttpResponse::InternalServerError()
+            .json(json!({"error": "Failed to update participation"}));
+    }
+    if tx.commit().is_err() {
+        return HttpResponse::InternalServerError()
+            .json(json!({"error": "Failed to update participation"}));
+    }
+    HttpResponse::Ok().json(json!({
+        "status": "success",
+        "participating": form.participating
+    }))
+}
+
+#[derive(Deserialize)]
 struct SecretSantaAssignmentForm {
     giver_id: String,
     receiver_id: String,
@@ -1041,7 +1126,10 @@ async fn update_secret_santa_assignment(
     let conn = pool.get().unwrap();
     let member_count = conn
         .query_row(
-            "SELECT count(*) FROM invitations WHERE party_id = ?1 AND guest_id IN (?2, ?3)",
+            "SELECT count(*) FROM invitations i
+             LEFT JOIN secret_santa_exclusions e
+                ON e.party_id = i.party_id AND e.guest_id = i.guest_id
+             WHERE i.party_id = ?1 AND i.guest_id IN (?2, ?3) AND e.guest_id IS NULL",
             rusqlite::params![&party_id, &form.giver_id, &form.receiver_id],
             |row| row.get::<_, i64>(0),
         )
@@ -1077,6 +1165,7 @@ pub fn subroutes() -> Scope {
         .service(demote_organizer_to_guest)
         .service(get_secret_santa_assignments)
         .service(shuffle_secret_santa)
+        .service(update_secret_santa_participation)
         .service(update_secret_santa_assignment)
 }
 
@@ -1162,6 +1251,97 @@ mod tests {
         assert_eq!(ada["last"], "Lovelace");
         assert!(ada.get("name").is_none());
         assert!(ada.get("reply").is_none());
+
+        drop(app);
+        drop(pool);
+        std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[actix_web::test]
+    async fn secret_santa_exclusions_are_respected_by_shuffle_and_assignments() {
+        let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
+        crate::db::prepare_db(db_path.to_str().unwrap()).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO authors (id, name, author_secret, author_secret_hash)
+             VALUES ('author-1', 'Host', '', ?1)",
+            [crate::db::hash_author_secret("secret")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO parties (id, name, author) VALUES ('party-1', 'Party', 'author-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO guests (id, first, last, author)
+                 VALUES ('guest-1', 'Ada', 'Lovelace', 'author-1'),
+                        ('guest-2', 'Grace', 'Hopper', 'author-1'),
+                        ('guest-3', 'Katherine', 'Johnson', 'author-1');
+             INSERT INTO invitations (id, guest_id, party_id)
+                 VALUES ('invitation-1', 'guest-1', 'party-1'),
+                        ('invitation-2', 'guest-2', 'party-1'),
+                        ('invitation-3', 'guest-3', 'party-1');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let pool = Pool::new(SqliteConnectionManager::file(&db_path)).unwrap();
+        let app = test::init_service(
+            App::new()
+                .app_data(actix_web::web::Data::new(pool.clone()))
+                .service(actix_web::web::scope("/api").service(super::subroutes())),
+        )
+        .await;
+
+        let exclude_request = test::TestRequest::put()
+            .uri("/api/parties/party-1/secret-santa/participation/guest-2")
+            .cookie(Cookie::new("auth_token", "secret"))
+            .set_json(serde_json::json!({"participating": false}))
+            .to_request();
+        let exclude_response = test::call_service(&app, exclude_request).await;
+        assert_eq!(exclude_response.status(), actix_web::http::StatusCode::OK);
+
+        let shuffle_request = test::TestRequest::post()
+            .uri("/api/parties/party-1/secret-santa/shuffle")
+            .cookie(Cookie::new("auth_token", "secret"))
+            .to_request();
+        let shuffle: serde_json::Value = test::call_and_read_body_json(&app, shuffle_request).await;
+        assert_eq!(shuffle["count"], 2);
+
+        let assignments_request = test::TestRequest::get()
+            .uri("/api/parties/party-1/secret-santa")
+            .cookie(Cookie::new("auth_token", "secret"))
+            .to_request();
+        let assignments: Vec<serde_json::Value> =
+            test::call_and_read_body_json(&app, assignments_request).await;
+        let excluded = assignments
+            .iter()
+            .find(|assignment| assignment["giver_id"] == "guest-2")
+            .unwrap();
+        assert_eq!(excluded["participating"], false);
+        assert!(excluded["receiver_id"].is_null());
+        for assignment in assignments
+            .iter()
+            .filter(|assignment| assignment["participating"] == true)
+        {
+            assert_ne!(assignment["receiver_id"], "guest-2");
+        }
+
+        let invalid_assignment = test::TestRequest::put()
+            .uri("/api/parties/party-1/secret-santa/assignments")
+            .cookie(Cookie::new("auth_token", "secret"))
+            .set_json(serde_json::json!({
+                "giver_id": "guest-2",
+                "receiver_id": "guest-1"
+            }))
+            .to_request();
+        let invalid_response = test::call_service(&app, invalid_assignment).await;
+        assert_eq!(
+            invalid_response.status(),
+            actix_web::http::StatusCode::BAD_REQUEST
+        );
 
         drop(app);
         drop(pool);

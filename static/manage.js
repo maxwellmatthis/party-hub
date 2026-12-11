@@ -146,7 +146,7 @@ function createInvitationBlock(blockId, blockData = {}) {
             initializeHeatmapConfig(heatmapConfig, parseHeatmapConfig());
         }
         if (e.target.value === 'secret_santa' && !secretSantaManagementInitialized && activePartyId) {
-            setupSecretSanta(activePartyId, document, activePartyGuests, [{ template: 'secret_santa' }]);
+            setupSecretSanta(activePartyId, document, [{ template: 'secret_santa' }]);
         }
     });
 
@@ -407,7 +407,7 @@ function reorderBlocks(draggedBlockId, targetBlockId) {
     showToast('Block moved', 'success');
 }
 
-async function setupSecretSanta(partyId, fragment, guests, blocks) {
+async function setupSecretSanta(partyId, fragment, blocks) {
     const management = fragment.querySelector('#secret-santa-management');
     const status = fragment.querySelector('#secret-santa-status');
     const container = fragment.querySelector('#secret-santa-assignments');
@@ -422,10 +422,13 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
         const response = await fetch(`/api/parties/${partyId}/secret-santa`);
         if (!response.ok) throw new Error('Failed to load assignments');
         const assignments = await response.json();
+        const participatingGuests = assignments.filter(assignment => assignment.participating);
         container.innerHTML = '';
         assignments.forEach(assignment => {
+            const participating = assignment.participating;
             const row = document.createElement('div');
             row.className = 'secret-santa-assignment';
+            row.classList.toggle('excluded', !participating);
             const giver = document.createElement('label');
             giver.textContent = assignment.giver_name;
             const details = document.createElement('div');
@@ -435,12 +438,14 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
             unassigned.value = '';
             unassigned.textContent = 'Not assigned';
             select.appendChild(unassigned);
-            guests.forEach(guest => {
-                const option = document.createElement('option');
-                option.value = guest.id;
-                option.textContent = guest.name || `${guest.first} ${guest.last}`.trim();
-                select.appendChild(option);
-            });
+            participatingGuests
+                .filter(guest => guest.giver_id !== assignment.giver_id)
+                .forEach(guest => {
+                    const option = document.createElement('option');
+                    option.value = guest.giver_id;
+                    option.textContent = guest.giver_name;
+                    select.appendChild(option);
+                });
             select.value = assignment.receiver_id || '';
             details.append(select);
             details.hidden = true;
@@ -452,6 +457,7 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
             showIcon.src = '/static/eye-off.svg';
             showIcon.alt = 'Show assignment';
             show.appendChild(showIcon);
+            show.disabled = !participating;
             show.addEventListener('click', () => {
                 details.hidden = !details.hidden;
                 showIcon.src = details.hidden ? '/static/eye-off.svg' : '/static/eye.svg';
@@ -466,7 +472,7 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
             saveIcon.src = '/static/save.svg';
             saveIcon.alt = 'Save assignment';
             save.appendChild(saveIcon);
-            row.append(giver, details, show, save);
+            save.disabled = !participating;
             save.addEventListener('click', async () => {
                 const save = await fetch(`/api/parties/${partyId}/secret-santa/assignments`, {
                     method: 'PUT', headers: {'Content-Type': 'application/json'},
@@ -475,6 +481,29 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
                 if (save.ok) showToast('Assignment saved', 'success');
                 else showToast((await save.json()).error || 'Failed to save assignment', 'error');
             });
+            const participation = document.createElement('button');
+            participation.type = 'button';
+            participation.className = 'secret-santa-participation';
+            participation.textContent = participating ? '🚫' : '✅';
+            const isGerman = document.documentElement.lang === 'de';
+            participation.title = participating
+                ? (isGerman ? 'Vom Wichteln ausschließen' : 'Exclude from Secret Santa')
+                : (isGerman ? 'Wieder teilnehmen lassen' : 'Include in Secret Santa');
+            participation.setAttribute('aria-label', participation.title);
+            participation.addEventListener('click', async () => {
+                const response = await fetch(`/api/parties/${partyId}/secret-santa/participation/${assignment.giver_id}`, {
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({participating: !participating})
+                });
+                if (response.ok) {
+                    showToast(isGerman ? 'Teilnahme aktualisiert' : 'Participation updated', 'success');
+                    await load();
+                } else {
+                    showToast((await response.json()).error || 'Failed to update participation', 'error');
+                }
+            });
+            row.append(giver, details, show, save, participation);
             container.appendChild(row);
         });
         status.textContent = '';
@@ -733,7 +762,7 @@ async function renderParty(partyId) {
         initializeBlockEditor(invitationBlocksContainer, invitationBlocks);
 
         main.appendChild(p);
-        await setupSecretSanta(partyId, main, partyDetails.guests, invitationBlocks);
+        await setupSecretSanta(partyId, main, invitationBlocks);
     } catch (error) {
         console.error('Error rendering party:', error);
         main.innerHTML = "";
