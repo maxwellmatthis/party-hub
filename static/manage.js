@@ -419,7 +419,7 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
     }
     secretSantaManagementInitialized = true;
     const load = async () => {
-        const response = await fetch(`/party/${partyId}/secret-santa`);
+        const response = await fetch(`/api/parties/${partyId}/secret-santa`);
         if (!response.ok) throw new Error('Failed to load assignments');
         const assignments = await response.json();
         container.innerHTML = '';
@@ -468,8 +468,8 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
             save.appendChild(saveIcon);
             row.append(giver, details, show, save);
             save.addEventListener('click', async () => {
-                const save = await fetch(`/party/${partyId}/secret-santa/assignment`, {
-                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                const save = await fetch(`/api/parties/${partyId}/secret-santa/assignments`, {
+                    method: 'PUT', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({giver_id: assignment.giver_id, receiver_id: select.value})
                 });
                 if (save.ok) showToast('Assignment saved', 'success');
@@ -480,7 +480,7 @@ async function setupSecretSanta(partyId, fragment, guests, blocks) {
         status.textContent = '';
     };
     shuffleButton.addEventListener('click', async () => {
-        const response = await fetch(`/party/${partyId}/secret-santa/shuffle`, {method: 'POST'});
+        const response = await fetch(`/api/parties/${partyId}/secret-santa/shuffle`, {method: 'POST'});
         if (response.ok) { showToast('Assignments shuffled', 'success'); await load(); }
         else showToast((await response.json()).error || 'Failed to shuffle assignments', 'error');
     });
@@ -538,7 +538,7 @@ function initializeHeatmapConfig(configElement, config) {
 
 async function renderParty(partyId) {
     try {
-        const response = await fetch(`/party/${partyId}`);
+        const response = await fetch(`/api/parties/${partyId}`);
         if (!response.ok) throw new Error('Failed to load party');
         const partyDetails = await response.json();
         activePartyId = partyId;
@@ -667,7 +667,7 @@ async function renderParty(partyId) {
                 e.preventDefault();
                 e.stopPropagation();
 
-                const response = await fetch(`/party/${partyId}/remove/${guest.id}`, {
+                const response = await fetch(`/api/parties/${partyId}/guests/${guest.id}`, {
                     method: 'DELETE',
                     credentials: 'same-origin'
                 });
@@ -684,8 +684,8 @@ async function renderParty(partyId) {
                 e.stopPropagation();
 
                 const action = guest.organizer ? 'demote' : 'promote';
-                const response = await fetch(`/party/${partyId}/${action}/${guest.id}`, {
-                    method: 'POST',
+                const response = await fetch(`/api/parties/${partyId}/guests/${guest.id}/organizer`, {
+                    method: guest.organizer ? 'DELETE' : 'PUT',
                     credentials: 'same-origin'
                 });
 
@@ -743,7 +743,7 @@ async function renderParty(partyId) {
 
 async function renderParties() {
     try {
-        const response = await fetch('/party');
+        const response = await fetch('/api/parties');
         if (!response.ok) throw new Error('Failed to load parties');
         const myParties = await response.json();
 
@@ -782,11 +782,11 @@ async function showAddGuestModal(partyId) {
     currentPartyId = partyId;
 
     try {
-        const response = await fetch('/guest');
+        const response = await fetch('/api/guests');
         if (!response.ok) throw new Error('Failed to fetch guests');
         allGuests = await response.json();
 
-        const partyResponse = await fetch(`/party/${partyId}`);
+        const partyResponse = await fetch(`/api/parties/${partyId}`);
         if (!partyResponse.ok) throw new Error('Failed to fetch party details');
         const partyDetails = await partyResponse.json();
         currentPartyGuests = partyDetails.guests.map(guest => guest.id);
@@ -894,7 +894,7 @@ async function addGuestToParty(guestId, guestName) {
         if (document.querySelector('input#party-name-input')) {
             await saveParty(currentPartyId);
         }
-        const response = await fetch(`/party/${currentPartyId}/add/${guestId}`, {
+        const response = await fetch(`/api/parties/${currentPartyId}/guests/${guestId}`, {
             method: 'POST',
             credentials: 'same-origin'
         });
@@ -970,8 +970,8 @@ async function saveParty(partyId) {
             changelog: changelogInput ? changelogInput.value.trim() : ''
         };
 
-        const response = await fetch(`/party/${partyId}/update`, {
-            method: 'POST',
+        const response = await fetch(`/api/parties/${partyId}`, {
+            method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
             },
@@ -1007,7 +1007,7 @@ async function deleteParty(partyId) {
     }
 
     try {
-        const response = await fetch(`/party/${partyId}/delete`, {
+        const response = await fetch(`/api/parties/${partyId}`, {
             method: 'DELETE',
             credentials: 'same-origin'
         });
@@ -1031,7 +1031,7 @@ async function deleteParty(partyId) {
 
 async function createNewParty() {
     try {
-        const response = await fetch('/party/new', {
+        const response = await fetch('/api/parties', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1058,7 +1058,7 @@ async function createNewParty() {
 
 async function renderGuests() {
     try {
-        const response = await fetch('/guest');
+        const response = await fetch('/api/guests');
         if (!response.ok) throw new Error('Failed to load guests');
         const myGuests = await response.json();
 
@@ -1092,7 +1092,7 @@ async function renderGuests() {
 
 async function renderGuest(guestId) {
     try {
-        const response = await fetch(`/guest/${guestId}`);
+        const response = await fetch(`/api/guests/${guestId}`);
         if (!response.ok) throw new Error('Failed to load guest');
         const guestDetails = await response.json();
 
@@ -1165,8 +1165,8 @@ async function saveGuest(guestId) {
             note: noteTextarea ? noteTextarea.value.trim() : ''
         };
 
-        const response = await fetch(`/guest/${guestId}/update`, {
-            method: 'POST',
+        const response = await fetch(`/api/guests/${guestId}`, {
+            method: 'PUT',
             headers: {
                 'Content-Type': 'application/json',
             },
@@ -1201,7 +1201,7 @@ async function deleteGuest(guestId) {
     }
 
     try {
-        const response = await fetch(`/guest/${guestId}/delete`, {
+        const response = await fetch(`/api/guests/${guestId}`, {
             method: 'DELETE',
             credentials: 'same-origin'
         });
@@ -1224,7 +1224,7 @@ async function deleteGuest(guestId) {
 
 async function createNewGuest() {
     try {
-        const response = await fetch('/guest/new', {
+        const response = await fetch('/api/guests', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',

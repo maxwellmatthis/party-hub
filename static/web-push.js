@@ -27,7 +27,7 @@ async function getPublicVapidKey() {
     }
 
     if (!publicVapidKeyPromise) {
-        publicVapidKeyPromise = fetch('/notification/vapid-public-key')
+        publicVapidKeyPromise = fetch('/api/notifications/vapid-public-key')
             .then((response) => {
                 if (!response.ok) {
                     throw new Error('Failed to get VAPID public key');
@@ -162,7 +162,7 @@ export async function subscribe(guestId) {
         auth: subscription.keys?.auth || ""
     };
 
-    const response = await fetch(`/notification/web-push-subscribe/${guestId}`, {
+    const response = await fetch(`/api/notifications/guests/${guestId}/subscriptions`, {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -192,8 +192,8 @@ export async function associateGuestWithDevice(guestId) {
     }
 
     // Try to associate this guest with the existing subscription
-    const response = await fetch(`/notification/associate-guest/${guestId}`, {
-        method: 'POST',
+    const response = await fetch(`/api/notifications/guests/${guestId}/subscriptions`, {
+        method: 'PUT',
         headers: {
             'Content-Type': 'application/json',
         },

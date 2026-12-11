@@ -52,6 +52,7 @@ For screenshots of PartyHub, please see [screenshots](./screenshots/).
   - `{{last}}` - Guest's last name
   - `{{name}}` - Full name (first + last) for backward compatibility
 - 🔐 **Secure Authentication**: Token-based authentication for party organizers
+- 🔌 **Management API**: REST-style API shared by the frontend and external clients ([OpenAPI specification](./openapi.yaml))
 - 🎅 **Secret Santa**: Automatically assign each guest to another guest.
 - 📅 **Appointment Heatmap**: Have everyone write down what time they are available and find the best time.
 

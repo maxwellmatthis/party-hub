@@ -8,6 +8,11 @@ use serde::Deserialize;
 use serde_json::json;
 use std::fs;
 
+#[derive(Deserialize)]
+struct InvitationPath {
+    invitation_id: String,
+}
+
 // Helper function to format date and time based on language
 // Expects ISO datetime format: YYYY-MM-DD or YYYY-MM-DDTHH:MM or YYYY-MM-DDTHH:MM:SS
 fn format_date_time(date_str: &str, language: &str) -> (String, String) {
@@ -142,11 +147,11 @@ pub async fn invitation_page(
 
 #[get("/{invitation_id}")]
 async fn details(
-    path: web::Path<String>,
+    path: web::Path<InvitationPath>,
     req: actix_web::HttpRequest,
     db: web::Data<Pool<SqliteConnectionManager>>,
 ) -> impl Responder {
-    let id = path.into_inner();
+    let id = path.into_inner().invitation_id;
 
     let conn = match db.get() {
         Ok(conn) => conn,
@@ -491,12 +496,12 @@ struct SaveAnswersRequest {
 
 #[post("/{invitation_id}")]
 async fn save_answers(
-    path: web::Path<String>,
+    path: web::Path<InvitationPath>,
     json: web::Json<SaveAnswersRequest>,
     db: web::Data<Pool<SqliteConnectionManager>>,
     req: actix_web::HttpRequest,
 ) -> impl Responder {
-    let id = path.into_inner();
+    let id = path.into_inner().invitation_id;
     let answers = &json.answers;
     let language = detect_language(&req);
 
@@ -770,13 +775,13 @@ pub async fn register(req: actix_web::HttpRequest, config: web::Data<AppConfig>)
         .body(html_content)
 }
 
-#[get("/{invitation_id}/ics")]
+#[get("/{invitation_id}/calendar")]
 async fn download_calendar(
-    path: web::Path<String>,
+    path: web::Path<InvitationPath>,
     db: web::Data<Pool<SqliteConnectionManager>>,
     config: web::Data<AppConfig>,
 ) -> impl Responder {
-    let invitation_id = path.into_inner();
+    let invitation_id = path.into_inner().invitation_id;
 
     let conn = match db.get() {
         Ok(conn) => conn,
@@ -856,7 +861,7 @@ async fn download_calendar(
 }
 
 pub fn subroutes() -> Scope {
-    web::scope("/invitation")
+    web::scope("/invitations")
         .service(details)
         .service(save_answers)
         .service(download_calendar)

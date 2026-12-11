@@ -1,5 +1,5 @@
 use crate::config::AppConfig;
-use actix_web::{HttpResponse, Responder, get, post, web};
+use actix_web::{HttpResponse, Responder, get, post, put, web};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use serde::Deserialize;
@@ -9,6 +9,11 @@ use web_push::{
     ContentEncoding, IsahcWebPushClient, SubscriptionInfo, VapidSignatureBuilder, WebPushClient,
     WebPushMessageBuilder,
 };
+
+#[derive(Deserialize)]
+struct GuestPath {
+    guest_id: String,
+}
 
 /// Web push subscription parameters from the client
 #[derive(Deserialize)]
@@ -37,13 +42,13 @@ pub async fn get_vapid_public_key(config: web::Data<AppConfig>) -> impl Responde
 }
 
 /// Stores a web push subscription for a user
-#[post("/web-push-subscribe/{guest_id}")]
+#[post("/guests/{guest_id}/subscriptions")]
 pub async fn web_push_subscribe(
-    path: web::Path<String>,
+    path: web::Path<GuestPath>,
     form: web::Json<WebPushSubscriptionOptions>,
     db: web::Data<Pool<SqliteConnectionManager>>,
 ) -> impl Responder {
-    let guest_id = path.into_inner();
+    let guest_id = path.into_inner().guest_id;
 
     let conn = match db.get() {
         Ok(conn) => conn,
@@ -103,13 +108,13 @@ pub async fn web_push_subscribe(
 }
 
 /// Associates a guest with an existing device subscription
-#[post("/associate-guest/{guest_id}")]
+#[put("/guests/{guest_id}/subscriptions")]
 pub async fn associate_guest(
-    path: web::Path<String>,
+    path: web::Path<GuestPath>,
     form: web::Json<AssociateGuestRequest>,
     db: web::Data<Pool<SqliteConnectionManager>>,
 ) -> impl Responder {
-    let guest_id = path.into_inner();
+    let guest_id = path.into_inner().guest_id;
 
     let conn = match db.get() {
         Ok(conn) => conn,

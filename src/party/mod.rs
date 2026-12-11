@@ -3,13 +3,24 @@ use crate::config::AppConfig;
 use crate::db::{InvitationTheme, Party};
 use crate::detect_language;
 use crate::notification::EmailNotification;
-use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, web};
+use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put, web};
 use r2d2::Pool;
 use r2d2_sqlite::SqliteConnectionManager;
 use serde::Deserialize;
 use serde_json::json;
 use std::fs;
 use uuid::Uuid;
+
+#[derive(Deserialize)]
+struct PartyPath {
+    party_id: String,
+}
+
+#[derive(Deserialize)]
+struct PartyGuestPath {
+    party_id: String,
+    guest_id: String,
+}
 
 #[get("/")]
 pub async fn home(req: actix_web::HttpRequest, config: web::Data<AppConfig>) -> impl Responder {
@@ -107,7 +118,7 @@ async fn get_parties(
     }
 }
 
-#[post("/new")]
+#[post("")]
 async fn create_party(
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
@@ -174,11 +185,11 @@ async fn create_party(
 
 #[get("/{party_id}")]
 async fn get_party_details(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     req: actix_web::HttpRequest,
     db: web::Data<Pool<SqliteConnectionManager>>,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
 
     // Check if user is authenticated
     let author_id = match is_authenticated_as_author(&req, &db) {
@@ -270,6 +281,83 @@ async fn get_party_details(
     HttpResponse::Ok().json(response)
 }
 
+#[derive(serde::Serialize)]
+struct PartyResponse {
+    invitation_id: String,
+    guest_id: String,
+    party_id: String,
+    salutation: String,
+    first: String,
+    last: String,
+    organizer: bool,
+    answers: serde_json::Value,
+}
+
+#[get("/{party_id}/responses")]
+async fn get_party_responses(
+    path: web::Path<PartyPath>,
+    pool: web::Data<Pool<SqliteConnectionManager>>,
+    req: HttpRequest,
+) -> impl Responder {
+    let party_id = path.into_inner().party_id;
+    let author_id = match is_authenticated_as_author(&req, &pool) {
+        Some(id) => id,
+        None => {
+            return HttpResponse::Unauthorized().json(json!({"error": "Authentication required"}));
+        }
+    };
+
+    match verify_party_ownership(&pool, &party_id, &author_id) {
+        Ok(true) => {}
+        Ok(false) => {
+            return HttpResponse::Forbidden()
+                .json(json!({"error": "Party not found or access denied"}));
+        }
+        Err(_) => {
+            return HttpResponse::InternalServerError().json(json!({"error": "Database error"}));
+        }
+    }
+
+    let conn = match pool.get() {
+        Ok(conn) => conn,
+        Err(_) => {
+            return HttpResponse::InternalServerError()
+                .json(json!({"error": "Database connection failed"}));
+        }
+    };
+
+    let responses = conn
+        .prepare(
+            "SELECT i.id, i.guest_id, i.party_id, g.salutation, g.first, g.last,
+                    i.organizer, i.invitation_block_answers
+             FROM invitations i
+             JOIN guests g ON g.id = i.guest_id
+             WHERE i.party_id = ?1",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map([&party_id], |row| {
+                let answers: String = row.get(7)?;
+                Ok(PartyResponse {
+                    invitation_id: row.get(0)?,
+                    guest_id: row.get(1)?,
+                    party_id: row.get(2)?,
+                    salutation: row.get(3)?,
+                    first: row.get(4)?,
+                    last: row.get(5)?,
+                    organizer: row.get(6)?,
+                    answers: serde_json::from_str(&answers).unwrap_or_else(|_| json!({})),
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()
+        });
+
+    match responses {
+        Ok(responses) => HttpResponse::Ok().json(responses),
+        Err(_) => HttpResponse::InternalServerError()
+            .json(json!({"error": "Failed to fetch party responses"})),
+    }
+}
+
 #[derive(Deserialize)]
 struct SavePartyForm {
     name: String,
@@ -285,15 +373,15 @@ struct SavePartyForm {
     changelog: Option<String>,
 }
 
-#[post("/{party_id}/update")]
+#[put("/{party_id}")]
 async fn update_party(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     form: web::Json<SavePartyForm>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     config: web::Data<AppConfig>,
     req: HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -453,13 +541,13 @@ async fn update_party(
     }
 }
 
-#[delete("/{party_id}/delete")]
+#[delete("/{party_id}")]
 async fn delete_party(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -549,14 +637,16 @@ fn get_party_author_name(conn: &rusqlite::Connection, party_id: &str) -> String 
     .unwrap_or_else(|_| "The host".to_string())
 }
 
-#[post("/{party_id}/add/{guest_id}")]
+#[post("/{party_id}/guests/{guest_id}")]
 async fn add_guest_to_party(
-    path: web::Path<(String, String)>,
+    path: web::Path<PartyGuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     config: web::Data<AppConfig>,
     req: HttpRequest,
 ) -> impl Responder {
-    let (party_id, guest_id) = path.into_inner();
+    let path = path.into_inner();
+    let party_id = path.party_id;
+    let guest_id = path.guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -668,13 +758,15 @@ async fn add_guest_to_party(
     }
 }
 
-#[delete("/{party_id}/remove/{guest_id}")]
+#[delete("/{party_id}/guests/{guest_id}")]
 async fn remove_guest_from_party(
-    path: web::Path<(String, String)>,
+    path: web::Path<PartyGuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let (party_id, guest_id) = path.into_inner();
+    let path = path.into_inner();
+    let party_id = path.party_id;
+    let guest_id = path.guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -720,13 +812,15 @@ async fn remove_guest_from_party(
     }
 }
 
-#[post("/{party_id}/promote/{guest_id}")]
+#[put("/{party_id}/guests/{guest_id}/organizer")]
 async fn promote_guest_to_organizer(
-    path: web::Path<(String, String)>,
+    path: web::Path<PartyGuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let (party_id, guest_id) = path.into_inner();
+    let path = path.into_inner();
+    let party_id = path.party_id;
+    let guest_id = path.guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -762,13 +856,15 @@ async fn promote_guest_to_organizer(
     }
 }
 
-#[post("/{party_id}/demote/{guest_id}")]
+#[delete("/{party_id}/guests/{guest_id}/organizer")]
 async fn demote_organizer_to_guest(
-    path: web::Path<(String, String)>,
+    path: web::Path<PartyGuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let (party_id, guest_id) = path.into_inner();
+    let path = path.into_inner();
+    let party_id = path.party_id;
+    let guest_id = path.guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -806,11 +902,11 @@ async fn demote_organizer_to_guest(
 
 #[get("/{party_id}/secret-santa")]
 async fn get_secret_santa_assignments(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     pool: web::Data<Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
     let author_id = match is_authenticated_as_author(&req, &pool) {
         Some(id) => id,
         None => {
@@ -851,11 +947,11 @@ async fn get_secret_santa_assignments(
 
 #[post("/{party_id}/secret-santa/shuffle")]
 async fn shuffle_secret_santa(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     pool: web::Data<Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
     let author_id = match is_authenticated_as_author(&req, &pool) {
         Some(id) => id,
         None => {
@@ -917,14 +1013,14 @@ struct SecretSantaAssignmentForm {
     receiver_id: String,
 }
 
-#[post("/{party_id}/secret-santa/assignment")]
+#[put("/{party_id}/secret-santa/assignments")]
 async fn update_secret_santa_assignment(
-    path: web::Path<String>,
+    path: web::Path<PartyPath>,
     form: web::Json<SecretSantaAssignmentForm>,
     pool: web::Data<Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner();
+    let party_id = path.into_inner().party_id;
     let author_id = match is_authenticated_as_author(&req, &pool) {
         Some(id) => id,
         None => {
@@ -967,17 +1063,108 @@ async fn update_secret_santa_assignment(
 }
 
 pub fn subroutes() -> Scope {
-    web::scope("/party")
+    web::scope("/parties")
         .service(create_party)
         .service(update_party)
         .service(delete_party)
         .service(get_parties)
         .service(get_party_details)
+        .service(get_party_responses)
         .service(add_guest_to_party)
         .service(remove_guest_from_party)
+        .service(crate::guest::create_public_guest)
         .service(promote_guest_to_organizer)
         .service(demote_organizer_to_guest)
         .service(get_secret_santa_assignments)
         .service(shuffle_secret_santa)
         .service(update_secret_santa_assignment)
+}
+
+#[cfg(test)]
+mod tests {
+    use actix_web::{App, cookie::Cookie, test};
+    use r2d2::Pool;
+    use r2d2_sqlite::SqliteConnectionManager;
+    use rusqlite::Connection;
+    use uuid::Uuid;
+
+    #[actix_web::test]
+    async fn party_routes_include_public_guest_and_response_endpoints() {
+        let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
+        crate::db::prepare_db(db_path.to_str().unwrap()).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute(
+            "INSERT INTO authors (id, name, author_secret, author_secret_hash)
+             VALUES ('author-1', 'Host', '', ?1)",
+            [crate::db::hash_author_secret("secret")],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO parties (id, name, author) VALUES ('party-1', 'Party', 'author-1')",
+            [],
+        )
+        .unwrap();
+        conn.execute_batch(
+            "INSERT INTO guests (id, salutation, first, last, author)
+                 VALUES ('guest-1', 'Mx', 'Ada', 'Lovelace', 'author-1'),
+                        ('guest-2', '', 'Grace', 'Hopper', 'author-1');
+             INSERT INTO invitations (id, guest_id, party_id, invitation_block_answers)
+                 VALUES ('invitation-1', 'guest-1', 'party-1', '{\"block\":\"yes\"}'),
+                        ('invitation-2', 'guest-2', 'party-1', '{}');",
+        )
+        .unwrap();
+        drop(conn);
+
+        let manager = SqliteConnectionManager::file(&db_path);
+        let pool = Pool::new(manager).unwrap();
+        let app = test::init_service(
+            App::new()
+                .app_data(actix_web::web::Data::new(pool.clone()))
+                .service(actix_web::web::scope("/api").service(super::subroutes())),
+        )
+        .await;
+        let list_request = test::TestRequest::get().uri("/api/parties").to_request();
+        let list_response = test::call_service(&app, list_request).await;
+        assert_eq!(
+            list_response.status(),
+            actix_web::http::StatusCode::UNAUTHORIZED
+        );
+        let public_guest_request = test::TestRequest::post()
+            .uri("/api/parties/party-1/public-guests")
+            .set_json(serde_json::json!({}))
+            .to_request();
+        let public_guest_response = test::call_service(&app, public_guest_request).await;
+        assert_eq!(
+            public_guest_response.status(),
+            actix_web::http::StatusCode::BAD_REQUEST
+        );
+
+        let request = test::TestRequest::get()
+            .uri("/api/parties/party-1/responses")
+            .cookie(Cookie::new("auth_token", "secret"))
+            .to_request();
+
+        let responses: Vec<serde_json::Value> = test::call_and_read_body_json(&app, request).await;
+
+        assert_eq!(responses.len(), 2);
+        let ada = responses
+            .iter()
+            .find(|response| response["guest_id"] == "guest-1")
+            .unwrap();
+        let grace = responses
+            .iter()
+            .find(|response| response["guest_id"] == "guest-2")
+            .unwrap();
+        assert_eq!(ada["answers"]["block"], "yes");
+        assert_eq!(grace["answers"], serde_json::json!({}));
+        assert_eq!(ada["first"], "Ada");
+        assert_eq!(ada["last"], "Lovelace");
+        assert!(ada.get("name").is_none());
+        assert!(ada.get("reply").is_none());
+
+        drop(app);
+        drop(pool);
+        std::fs::remove_file(db_path).unwrap();
+    }
 }

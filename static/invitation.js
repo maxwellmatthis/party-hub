@@ -845,7 +845,7 @@ class InvitationView {
             try {
                 // Open the .ics file in a new window/tab, allowing the browser/OS to handle it
                 // This typically prompts the user to add it to their calendar app
-                window.open(`/invitation/${invitationId}/ics`, '_blank');
+                window.open(`/api/invitations/${invitationId}/calendar`, '_blank');
             } catch (error) {
                 console.error('Error opening calendar:', error);
                 alert('Failed to open calendar file. Please try again.');
@@ -994,7 +994,7 @@ class InvitationController {
         const invitationId = path.length > 0 ? path[0] : null;
         if (invitationId) {
             try {
-                const response = await fetch(`/invitation/${invitationId}`);
+                const response = await fetch(`/api/invitations/${invitationId}`);
                 if (!response.ok) throw new Error('Network response was not ok');
                 const data = await response.json();
 
@@ -1033,7 +1033,7 @@ class InvitationController {
         try {
             this.view.showSaveStatus('saving');
 
-            const response = await fetch(`/invitation/${invitationId}`, {
+            const response = await fetch(`/api/invitations/${invitationId}`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',

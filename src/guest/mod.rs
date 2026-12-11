@@ -1,11 +1,16 @@
 use crate::auth::is_authenticated_as_author;
 use crate::config::AppConfig;
 use crate::db::Guest;
-use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, web};
+use actix_web::{HttpRequest, HttpResponse, Responder, Scope, delete, get, post, put, web};
 use r2d2_sqlite::SqliteConnectionManager;
 use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
+
+#[derive(Deserialize)]
+struct GuestPath {
+    guest_id: String,
+}
 
 #[get("")]
 async fn get_guests(
@@ -59,12 +64,12 @@ struct UpdateGuestForm {
 
 #[get("/{guest_id}")]
 async fn get_guest_details(
-    path: web::Path<String>,
+    path: web::Path<GuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     config: web::Data<AppConfig>,
     req: HttpRequest,
 ) -> impl Responder {
-    let guest_id = path.into_inner();
+    let guest_id = path.into_inner().guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -98,14 +103,14 @@ async fn get_guest_details(
     }
 }
 
-#[post("/{guest_id}/update")]
+#[put("/{guest_id}")]
 async fn update_guest(
-    path: web::Path<String>,
+    path: web::Path<GuestPath>,
     form: web::Json<UpdateGuestForm>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let guest_id = path.into_inner();
+    let guest_id = path.into_inner().guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -160,13 +165,13 @@ async fn update_guest(
     }
 }
 
-#[delete("/{guest_id}/delete")]
+#[delete("/{guest_id}")]
 async fn delete_guest(
-    path: web::Path<String>,
+    path: web::Path<GuestPath>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
 ) -> impl Responder {
-    let guest_id = path.into_inner();
+    let guest_id = path.into_inner().guest_id;
 
     // Check authentication
     if let Some(author_id) = is_authenticated_as_author(&req, &pool) {
@@ -220,7 +225,7 @@ async fn delete_guest(
     }
 }
 
-#[post("/new")]
+#[post("")]
 async fn create_guest(
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: HttpRequest,
@@ -271,8 +276,8 @@ struct CreatePublicGuestForm {
     email: String,
 }
 
-#[post("/public_guest/{party_id}")]
-async fn create_public_guest(
+#[post("/{party_id}/public-guests")]
+pub(crate) async fn create_public_guest(
     path: web::Path<String>,
     form: web::Json<CreatePublicGuestForm>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
@@ -460,11 +465,10 @@ async fn create_public_guest(
 }
 
 pub fn subroutes() -> Scope {
-    web::scope("/guest")
+    web::scope("/guests")
         .service(get_guests)
         .service(create_guest)
         .service(get_guest_details)
         .service(update_guest)
         .service(delete_guest)
-        .service(create_public_guest)
 }

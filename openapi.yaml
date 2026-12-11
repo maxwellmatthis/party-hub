@@ -1,0 +1,628 @@
+openapi: 3.1.0
+info:
+  title: Party Hub API
+  description: Management, invitation, guest, and notification API used by Party Hub and external clients.
+  version: 0.7.0-beta.1
+servers:
+  - url: /api
+    description: Party Hub API
+paths:
+  /parties:
+    get:
+      operationId: listParties
+      summary: List the authenticated author's parties
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Parties
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PartySummary"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createParty
+      summary: Create a party with default values
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Party created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /parties/{party_id}:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    get:
+      operationId: getParty
+      summary: Get party details
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Party details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PartyDetails"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateParty
+      summary: Update a party
+      security:
+        - authToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PartyUpdate"
+      responses:
+        "200":
+          description: Party updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteParty
+      summary: Delete a party
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Party deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /parties/{party_id}/responses:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    get:
+      operationId: listPartyResponses
+      summary: List every response for a party without frontend aggregation or visibility filtering
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Individual invitation responses, including invitations with no answers yet
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PartyResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Error"
+  /parties/{party_id}/guests/{guest_id}:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+      - $ref: "#/components/parameters/GuestId"
+    post:
+      operationId: inviteGuest
+      summary: Add a guest to a party
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest invited
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: removeGuestFromParty
+      summary: Remove a guest from a party
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /parties/{party_id}/guests/{guest_id}/organizer:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+      - $ref: "#/components/parameters/GuestId"
+    put:
+      operationId: promoteGuest
+      summary: Promote a party guest to organizer
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest promoted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: demoteGuest
+      summary: Demote a party organizer to guest
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Organizer demoted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /parties/{party_id}/public-guests:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    post:
+      operationId: createPublicGuest
+      summary: Register a guest for a public party
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublicGuestCreate"
+      responses:
+        "200":
+          description: Guest and invitation created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicGuestCreated"
+        "400":
+          $ref: "#/components/responses/Error"
+  /parties/{party_id}/secret-santa:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    get:
+      operationId: listSecretSantaAssignments
+      summary: List Secret Santa assignments
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Assignments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SecretSantaAssignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /parties/{party_id}/secret-santa/shuffle:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    post:
+      operationId: shuffleSecretSanta
+      summary: Randomly assign each party guest to another guest
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Assignments shuffled
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /parties/{party_id}/secret-santa/assignments:
+    parameters:
+      - $ref: "#/components/parameters/PartyId"
+    put:
+      operationId: updateSecretSantaAssignment
+      summary: Set a guest's Secret Santa recipient
+      security:
+        - authToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretSantaAssignmentUpdate"
+      responses:
+        "200":
+          description: Assignment saved
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /guests:
+    get:
+      operationId: listGuests
+      summary: List the authenticated author's guests
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guests
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Guest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    post:
+      operationId: createGuest
+      summary: Create a guest with default values
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GuestCreated"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /guests/{guest_id}:
+    parameters:
+      - $ref: "#/components/parameters/GuestId"
+    get:
+      operationId: getGuest
+      summary: Get a guest
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Guest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: updateGuest
+      summary: Update a guest
+      security:
+        - authToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GuestUpdate"
+      responses:
+        "200":
+          description: Guest updated
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+    delete:
+      operationId: deleteGuest
+      summary: Delete a guest
+      security:
+        - authToken: []
+      responses:
+        "200":
+          description: Guest deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/Error"
+  /invitations/{invitation_id}:
+    parameters:
+      - name: invitation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getInvitation
+      summary: Get invitation data and visible guest responses
+      responses:
+        "200":
+          description: Invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "400":
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: saveInvitationAnswers
+      summary: Save answers to an invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveAnswersRequest"
+      responses:
+        "200":
+          description: Answers saved or public registration required
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+  /invitations/{invitation_id}/calendar:
+    parameters:
+      - name: invitation_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: getInvitationCalendar
+      summary: Download an invitation as an iCalendar file
+      responses:
+        "200":
+          description: iCalendar event
+          content:
+            text/calendar:
+              schema:
+                type: string
+        "404":
+          $ref: "#/components/responses/Error"
+  /notifications/vapid-public-key:
+    get:
+      operationId: getVapidPublicKey
+      summary: Get the web-push VAPID public key
+      responses:
+        "200":
+          description: VAPID key
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  publicKey:
+                    type: string
+                required: [publicKey]
+        "503":
+          description: VAPID public key is not configured
+  /notifications/guests/{guest_id}/subscriptions:
+    parameters:
+      - $ref: "#/components/parameters/GuestId"
+    post:
+      operationId: subscribeGuestToPush
+      summary: Store a web-push subscription for a guest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WebPushSubscription"
+      responses:
+        "200":
+          description: Subscription stored
+        "500":
+          description: Subscription storage failed
+    put:
+      operationId: associateGuestWithPushSubscription
+      summary: Associate a guest with an existing device subscription
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssociateGuestRequest"
+      responses:
+        "200":
+          description: Guest associated with the subscription
+        "404":
+          description: Subscription not found
+components:
+  securitySchemes:
+    authToken:
+      type: apiKey
+      in: cookie
+      name: auth_token
+  parameters:
+    PartyId:
+      name: party_id
+      in: path
+      required: true
+      schema:
+        type: string
+    GuestId:
+      name: guest_id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error:
+      description: Request failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required: [error]
+    PartySummary:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        date: {type: string}
+        respond_until: {type: string}
+        frozen: {type: boolean}
+        public: {type: boolean}
+        max_guests: {type: integer}
+        has_rsvp_block: {type: boolean}
+      required: [id, name, date, respond_until, frozen, public, max_guests, has_rsvp_block]
+    PartyDetails:
+      allOf:
+        - $ref: "#/components/schemas/PartySummary"
+        - type: object
+          properties:
+            duration: {type: number}
+            location: {type: string}
+            theme:
+              $ref: "#/components/schemas/InvitationTheme"
+            invitation_blocks:
+              type: array
+              items: {}
+            guests:
+              type: array
+              items:
+                $ref: "#/components/schemas/PartyGuest"
+          required: [duration, location, theme, invitation_blocks, guests]
+    PartyGuest:
+      type: object
+      properties:
+        id: {type: string}
+        salutation: {type: string}
+        first: {type: string}
+        last: {type: string}
+        name: {type: string}
+        organizer: {type: boolean}
+        invitation_id: {type: string}
+        selfcreated: {type: boolean}
+      required: [id, salutation, first, last, name, organizer, invitation_id, selfcreated]
+    PartyUpdate:
+      type: object
+      properties:
+        name: {type: string}
+        invitation_blocks: {type: [string, "null"]}
+        date: {type: [string, "null"]}
+        duration: {type: [number, "null"]}
+        location: {type: [string, "null"]}
+        respond_until: {type: [string, "null"]}
+        frozen: {type: [boolean, "null"]}
+        public: {type: [boolean, "null"]}
+        max_guests: {type: [integer, "null"]}
+        theme:
+          anyOf:
+            - $ref: "#/components/schemas/InvitationTheme"
+            - type: "null"
+        changelog: {type: [string, "null"]}
+      required: [name]
+    InvitationTheme:
+      type: object
+      properties:
+        kind: {type: string}
+        color_a: {type: string}
+        color_b: {type: string}
+      required: [kind, color_a, color_b]
+    PartyCreated:
+      type: object
+      properties:
+        status: {type: string}
+        message: {type: string}
+        party_id: {type: string}
+      required: [status, message, party_id]
+    PartyResponse:
+      type: object
+      description: One invitation's response; guest names and answers are not combined or filtered.
+      properties:
+        invitation_id: {type: string}
+        guest_id: {type: string}
+        party_id: {type: string}
+        salutation: {type: string}
+        first: {type: string}
+        last: {type: string}
+        organizer: {type: boolean}
+        answers:
+          type: object
+          additionalProperties: true
+      required: [invitation_id, guest_id, party_id, salutation, first, last, organizer, answers]
+    Guest:
+      type: object
+      properties:
+        id: {type: string}
+        salutation: {type: string}
+        first: {type: string}
+        last: {type: string}
+        email: {type: string}
+        note: {type: string}
+        selfcreated: {type: boolean}
+        language: {type: [string, "null"]}
+        receives_email: {type: boolean}
+        receives_push: {type: boolean}
+      required: [id, salutation, first, last, email, note, selfcreated, language, receives_email, receives_push]
+    GuestUpdate:
+      type: object
+      properties:
+        salutation: {type: string}
+        first: {type: string}
+        last: {type: string}
+        email: {type: string}
+        note: {type: string}
+        language: {type: [string, "null"]}
+      required: [salutation, first, last, email, note]
+    GuestCreated:
+      type: object
+      properties:
+        status: {type: string}
+        message: {type: string}
+        guest_id: {type: string}
+      required: [status, message, guest_id]
+    PublicGuestCreate:
+      type: object
+      properties:
+        salutation: {type: string}
+        first: {type: string}
+        last: {type: string}
+        email: {type: string}
+      required: [salutation, first, last, email]
+    PublicGuestCreated:
+      type: object
+      properties:
+        status: {type: string}
+        message: {type: string}
+        guest_id: {type: string}
+        invitation_id: {type: string}
+      required: [status, message, guest_id, invitation_id]
+    SaveAnswersRequest:
+      type: object
+      properties:
+        answers:
+          type: object
+          additionalProperties: true
+      required: [answers]
+    SecretSantaAssignment:
+      type: object
+      properties:
+        giver_id: {type: string}
+        giver_name: {type: string}
+        receiver_id: {type: [string, "null"]}
+        receiver_name: {type: string}
+      required: [giver_id, giver_name, receiver_id, receiver_name]
+    SecretSantaAssignmentUpdate:
+      type: object
+      properties:
+        giver_id: {type: string}
+        receiver_id: {type: string}
+      required: [giver_id, receiver_id]
+    WebPushSubscription:
+      type: object
+      properties:
+        endpoint: {type: string}
+        p256dh: {type: string}
+        auth: {type: string}
+      required: [endpoint, p256dh, auth]
+    AssociateGuestRequest:
+      type: object
+      properties:
+        endpoint: {type: string}
+      required: [endpoint]
