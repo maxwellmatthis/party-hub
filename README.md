@@ -13,6 +13,7 @@ A modern, minimalistic party invitation platform built with Rust (Actix Web), SQ
 - [Environment Variables](#environment-variables)
   - [Required](#required)
   - [Customization](#customization)
+  - [Connecting an MCP Client](#connecting-an-mcp-client)
 - [VAPID Keys Generation](#vapid-keys-generation)
 - [Email Notifications Setup (Optional)](#email-notifications-setup-optional)
   - [Option 1: SMTP Client (Using your email provider)](#option-1-smtp-client-using-your-email-provider)
