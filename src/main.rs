@@ -158,7 +158,6 @@ async fn main() -> std::io::Result<()> {
             .service(
                 web::scope("/api")
                     .service(guest::subroutes())
-                    .service(guest::public_guest_routes())
                     .service(notification::subroutes())
                     .service(party::subroutes())
                     .service(invitation::subroutes()),

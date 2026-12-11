@@ -12,11 +12,6 @@ struct GuestPath {
     guest_id: String,
 }
 
-#[derive(Deserialize)]
-struct PartyPath {
-    party_id: String,
-}
-
 #[get("")]
 async fn get_guests(
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
@@ -282,13 +277,13 @@ struct CreatePublicGuestForm {
 }
 
 #[post("/{party_id}/public-guests")]
-async fn create_public_guest(
-    path: web::Path<PartyPath>,
+pub(crate) async fn create_public_guest(
+    path: web::Path<String>,
     form: web::Json<CreatePublicGuestForm>,
     pool: web::Data<r2d2::Pool<SqliteConnectionManager>>,
     req: actix_web::HttpRequest,
 ) -> impl Responder {
-    let party_id = path.into_inner().party_id;
+    let party_id = path.into_inner();
     let language = crate::detect_language(&req);
 
     let conn = match pool.get() {
@@ -476,8 +471,4 @@ pub fn subroutes() -> Scope {
         .service(get_guest_details)
         .service(update_guest)
         .service(delete_guest)
-}
-
-pub fn public_guest_routes() -> Scope {
-    web::scope("/parties").service(create_public_guest)
 }

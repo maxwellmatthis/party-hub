@@ -1072,6 +1072,7 @@ pub fn subroutes() -> Scope {
         .service(get_party_responses)
         .service(add_guest_to_party)
         .service(remove_guest_from_party)
+        .service(crate::guest::create_public_guest)
         .service(promote_guest_to_organizer)
         .service(demote_organizer_to_guest)
         .service(get_secret_santa_assignments)
@@ -1088,7 +1089,7 @@ mod tests {
     use uuid::Uuid;
 
     #[actix_web::test]
-    async fn party_responses_include_all_answers_and_separate_guest_fields() {
+    async fn party_routes_include_public_guest_and_response_endpoints() {
         let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
         crate::db::prepare_db(db_path.to_str().unwrap()).unwrap();
 
@@ -1123,6 +1124,22 @@ mod tests {
                 .service(actix_web::web::scope("/api").service(super::subroutes())),
         )
         .await;
+        let list_request = test::TestRequest::get().uri("/api/parties").to_request();
+        let list_response = test::call_service(&app, list_request).await;
+        assert_eq!(
+            list_response.status(),
+            actix_web::http::StatusCode::UNAUTHORIZED
+        );
+        let public_guest_request = test::TestRequest::post()
+            .uri("/api/parties/party-1/public-guests")
+            .set_json(serde_json::json!({}))
+            .to_request();
+        let public_guest_response = test::call_service(&app, public_guest_request).await;
+        assert_eq!(
+            public_guest_response.status(),
+            actix_web::http::StatusCode::BAD_REQUEST
+        );
+
         let request = test::TestRequest::get()
             .uri("/api/parties/party-1/responses")
             .cookie(Cookie::new("auth_token", "secret"))
