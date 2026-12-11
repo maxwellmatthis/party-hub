@@ -162,7 +162,7 @@ the corresponding `*_VAPID_KEY_PATH` variable is used to load the key from a fil
   - If not set: Automatically detects and uses available method (client preferred)
   - => **Also see [Email Notification Setup](#email-notifications-setup-optional) below for more options.
 - **`MCP_ENABLED`**: Set to `true` to enable the MCP Streamable HTTP endpoint at `/mcp` (default: `false`).
-  - Use the HTTP `Authorization` header with an author secret or invitation ID. Author secrets can list and inspect their parties and guests; invitation IDs can inspect their own invitation.
+  - The `api_request` tool proxies documented API operations; `get_api_documentation` describes available routes and request bodies. Author secrets can use author-only routes, while an invitation ID can read or respond to that invitation. Guest IDs are not credentials.
 
 ## VAPID Keys Generation
 
