@@ -126,14 +126,14 @@ The installer provisions the following paths for a production deployment:
 
 ## Database Migrations
 
-Back up the database, then apply the migration appropriate for its current schema:
+On startup, Party Hub applies any pending database migrations in order. Applied versions are
+recorded in the database, and databases migrated manually with the existing scripts are detected
+from their schema to avoid applying those migrations again. Back up the database before upgrading.
 
-```bash
-./migrations/apply.sh /var/lib/party-hub/party.db migrations/migrate_0.5.x_2026.sql
-```
-
-The script requires `sqlite3` and applies each migration in a transaction. It stops on SQL errors and rolls back an unsuccessful migration. Run migrations individually and in the order required by your database's current version.
-After the 0.5.x migration is applied, the application hashes existing author secrets on startup and clears their plaintext database values.
+If you need to apply one migration manually, `migrations/apply.sh` remains available and requires
+`sqlite3`. Each migration is applied in a transaction and an unsuccessful migration is rolled back.
+After the 0.5.x migration is applied, the application hashes existing author secrets on startup and
+clears their plaintext database values.
 
 ## Environment Variables
 
