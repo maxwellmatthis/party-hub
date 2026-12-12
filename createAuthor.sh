@@ -27,9 +27,10 @@ AUTHOR_ID=$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null 
 
 # Generate a random secret (64 characters, alphanumeric)
 AUTHOR_SECRET=$(openssl rand -hex 32 2>/dev/null || head -c 64 /dev/urandom | xxd -p | tr -d '\n' || echo "$(date +%s)$(($RANDOM))$(date +%N)" | sha256sum | cut -d' ' -f1)
+AUTHOR_SECRET_HASH=$(printf '%s' "$AUTHOR_SECRET" | sha256sum | cut -d' ' -f1)
 
 # Insert the new author into the database
-sqlite3 "$SQLITE_DB_PATH" "INSERT INTO authors (id, name, author_secret) VALUES ('$AUTHOR_ID', '$AUTHOR_NAME', '$AUTHOR_SECRET');"
+sqlite3 "$SQLITE_DB_PATH" "INSERT INTO authors (id, name, author_secret_hash) VALUES ('$AUTHOR_ID', '$AUTHOR_NAME', '$AUTHOR_SECRET_HASH');"
 
 if [ $? -eq 0 ]; then
     echo "✅ Author '$AUTHOR_NAME' created successfully!"

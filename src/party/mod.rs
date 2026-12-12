@@ -1095,8 +1095,8 @@ mod tests {
 
         let conn = Connection::open(&db_path).unwrap();
         conn.execute(
-            "INSERT INTO authors (id, name, author_secret, author_secret_hash)
-             VALUES ('author-1', 'Host', '', ?1)",
+            "INSERT INTO authors (id, name, author_secret_hash)
+             VALUES ('author-1', 'Host', ?1)",
             [crate::db::hash_author_secret("secret")],
         )
         .unwrap();

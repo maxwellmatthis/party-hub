@@ -79,7 +79,7 @@ async fn create_author(
     let author_secret = create_author_secret();
     let author_secret_hash = hash_author_secret(&author_secret);
     let result = conn
-        .prepare("INSERT INTO authors (id, name, author_secret, author_secret_hash) VALUES (?1, ?2, '', ?3)")
+        .prepare("INSERT INTO authors (id, name, author_secret_hash) VALUES (?1, ?2, ?3)")
         .and_then(|mut stmt| stmt.execute([&author_id, name, &author_secret_hash]));
 
     match result {

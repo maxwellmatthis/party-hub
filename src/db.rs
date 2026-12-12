@@ -43,7 +43,7 @@ impl InvitationTheme {
 
 #[cfg(test)]
 mod tests {
-    use super::InvitationTheme;
+    use super::{InvitationTheme, prepare_db};
 
     #[test]
     fn invitation_theme_accepts_supported_kinds_and_hex_colors() {
@@ -77,34 +77,103 @@ mod tests {
     }
 
     #[test]
-    fn database_startup_hashes_and_clears_legacy_author_secrets() {
+    fn database_startup_creates_authors_with_hashes_only() {
+        use rusqlite::Connection;
+        use uuid::Uuid;
+
+        let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
+        prepare_db(db_path.to_str().unwrap()).unwrap();
+
+        let conn = Connection::open(&db_path).unwrap();
+        let columns = conn
+            .prepare("PRAGMA table_info(authors)")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(1))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+
+        assert!(columns.contains(&"author_secret_hash".to_string()));
+        assert!(!columns.contains(&"author_secret".to_string()));
+
+        drop(conn);
+        std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[test]
+    fn migration_drops_empty_legacy_author_secret_and_preserves_hash() {
         use rusqlite::Connection;
         use uuid::Uuid;
 
         let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
         let conn = Connection::open(&db_path).unwrap();
         conn.execute_batch(
-            "CREATE TABLE authors (id TEXT PRIMARY KEY, name TEXT NOT NULL, author_secret TEXT NOT NULL);
-             ALTER TABLE authors ADD COLUMN author_secret_hash TEXT;
-             INSERT INTO authors (id, name, author_secret) VALUES ('author-1', 'Host', 'legacy-secret');
-             CREATE TABLE guests (id TEXT PRIMARY KEY, language TEXT);",
+            "CREATE TABLE authors (
+                 id TEXT PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 author_secret TEXT NOT NULL DEFAULT '',
+                 author_secret_hash TEXT
+             );
+             INSERT INTO authors (id, name, author_secret, author_secret_hash)
+             VALUES ('author-1', 'Host', '', 'existing-hash');",
         )
         .unwrap();
-        drop(conn);
+        conn.execute_batch("BEGIN;").unwrap();
+        conn.execute_batch(include_str!("../migrations/migrate_0.9.x_2026.sql"))
+            .unwrap();
+        conn.execute_batch("COMMIT;").unwrap();
 
-        super::prepare_db(db_path.to_str().unwrap()).unwrap();
-
-        let conn = Connection::open(&db_path).unwrap();
-        let (legacy_secret, secret_hash): (String, String) = conn
+        let (hash, author_secret_column_count): (String, i64) = conn
             .query_row(
-                "SELECT author_secret, author_secret_hash FROM authors WHERE id = 'author-1'",
+                "SELECT author_secret_hash,
+                        (SELECT COUNT(*) FROM pragma_table_info('authors')
+                         WHERE name = 'author_secret')
+                 FROM authors WHERE id = 'author-1'",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .unwrap();
 
-        assert!(legacy_secret.is_empty());
-        assert_eq!(secret_hash, super::hash_author_secret("legacy-secret"));
+        assert_eq!(hash, "existing-hash");
+        assert_eq!(author_secret_column_count, 0);
+
+        drop(conn);
+        std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[test]
+    fn migration_refuses_to_drop_unhashed_legacy_author_secrets() {
+        use rusqlite::Connection;
+        use uuid::Uuid;
+
+        let db_path = std::env::temp_dir().join(format!("party-hub-{}.db", Uuid::new_v4()));
+        let conn = Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE authors (
+                 id TEXT PRIMARY KEY,
+                 name TEXT NOT NULL,
+                 author_secret TEXT NOT NULL DEFAULT '',
+                 author_secret_hash TEXT
+             );
+             INSERT INTO authors (id, name, author_secret)
+             VALUES ('author-1', 'Host', 'legacy-secret');",
+        )
+        .unwrap();
+        conn.execute_batch("BEGIN;").unwrap();
+        assert!(
+            conn.execute_batch(include_str!("../migrations/migrate_0.9.x_2026.sql"))
+                .is_err()
+        );
+        conn.execute_batch("ROLLBACK;").unwrap();
+
+        let legacy_secret: String = conn
+            .query_row(
+                "SELECT author_secret FROM authors WHERE id = 'author-1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(legacy_secret, "legacy-secret");
 
         drop(conn);
         std::fs::remove_file(db_path).unwrap();
@@ -276,7 +345,7 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         }
     }
 
-    let mut conn = Connection::open(sqlite_db_path)?;
+    let conn = Connection::open(sqlite_db_path)?;
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS parties (
@@ -327,8 +396,7 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         "CREATE TABLE IF NOT EXISTS authors (
             id    TEXT PRIMARY KEY,
             name  TEXT NOT NULL,
-            author_secret TEXT NOT NULL DEFAULT '',
-            author_secret_hash TEXT
+            author_secret_hash TEXT NOT NULL
         )",
         (),
     )?;
@@ -369,34 +437,5 @@ pub fn prepare_db(sqlite_db_path: &str) -> Result<()> {
         (),
     )?;
 
-    migrate_author_secrets(&mut conn)?;
-
     Ok(())
-}
-
-fn migrate_author_secrets(conn: &mut Connection) -> Result<()> {
-    let tx = conn.transaction()?;
-    let authors = {
-        let mut stmt = tx.prepare(
-            "SELECT id, author_secret FROM authors
-             WHERE author_secret_hash IS NULL OR author_secret_hash = ''",
-        )?;
-        stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?
-        .collect::<Result<Vec<_>>>()?
-    };
-
-    for (author_id, secret) in authors {
-        if !secret.is_empty() {
-            let secret_hash = hash_author_secret(&secret);
-            tx.execute(
-                "UPDATE authors SET author_secret_hash = ?1, author_secret = ''
-                 WHERE id = ?2 AND (author_secret_hash IS NULL OR author_secret_hash = '')",
-                (&secret_hash, &author_id),
-            )?;
-        }
-    }
-
-    tx.commit()
 }
