@@ -170,13 +170,14 @@ async fn main() -> std::io::Result<()> {
             )
             .service(party::home)
             .service(party::dashboard)
-            .service(invitation::register)
-            .service(invitation::invitation_page);
+            .service(invitation::register);
 
         if let Some(mcp_service) = &mcp_service {
-            app.service(mcp_service.clone().scope_with_path("/mcp"))
+            app.route("/mcp/health", web::get().to(mcp::health))
+                .service(mcp_service.clone().scope_with_path("/mcp"))
+                .service(invitation::invitation_page)
         } else {
-            app
+            app.service(invitation::invitation_page)
         }
     })
     .bind(("0.0.0.0", config.port))?

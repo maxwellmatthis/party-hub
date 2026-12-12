@@ -165,6 +165,7 @@ the corresponding `*_VAPID_KEY_PATH` variable is used to load the key from a fil
 - **`MCP_ENABLED`**: Set to `true` to enable the MCP Streamable HTTP endpoint at `/mcp` (default: `false`).
   - Every MCP request requires a valid author token in the `Authorization` header using the `Bearer` scheme. Cookies and invitation or guest IDs are not accepted as MCP credentials.
   - `api_request` proxies the API operations in the OpenAPI document; `get_api_documentation` lists their routes, methods, and schemas. MCP checks the author token, while the existing API handlers continue to enforce authorization for each operation.
+  - `GET /mcp/health` returns `{"status":"healthy"}` without authentication for health checks.
 
 ### Connecting an MCP Client
 
@@ -332,6 +333,7 @@ Build the image from the repository root:
 
 ```bash
 docker build -t maxwellmatthis/party-hub:latest .
+
 ```
 
 ### Push

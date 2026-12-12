@@ -61,6 +61,13 @@ pub async fn require_author(
     next: Next<impl MessageBody + 'static>,
 ) -> Result<ServiceResponse<BoxBody>, Error> {
     let path = request.path();
+    if path == "/mcp/health" && request.method().as_str() == "GET" {
+        return next
+            .call(request)
+            .await
+            .map(ServiceResponse::map_into_boxed_body);
+    }
+
     if (path == "/mcp" || path.starts_with("/mcp/"))
         && !request
             .app_data::<web::Data<Pool<SqliteConnectionManager>>>()
@@ -74,6 +81,10 @@ pub async fn require_author(
     next.call(request)
         .await
         .map(ServiceResponse::map_into_boxed_body)
+}
+
+pub async fn health() -> HttpResponse {
+    HttpResponse::Ok().json(json!({"status": "healthy"}))
 }
 
 fn valid_author_request(request: &HttpRequest, pool: &Pool<SqliteConnectionManager>) -> bool {
@@ -417,6 +428,26 @@ mod tests {
 
         drop(pool);
         std::fs::remove_file(db_path).unwrap();
+    }
+
+    #[actix_web::test]
+    async fn mcp_health_check_is_available_without_author_credentials() {
+        let app = test::init_service(
+            App::new()
+                .wrap(middleware::from_fn(super::require_author))
+                .route("/mcp/health", web::get().to(super::health)),
+        )
+        .await;
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get().uri("/mcp/health").to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+
+        let body: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(body, serde_json::json!({"status": "healthy"}));
     }
 
     #[actix_web::test]
