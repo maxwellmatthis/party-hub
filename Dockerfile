@@ -1,10 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM rust:1-bookworm AS builder
+FROM rust:alpine AS builder
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache build-base pkgconf openssl-dev openssl-libs-static
 
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -12,11 +10,9 @@ COPY src ./src
 COPY openapi.yaml openapi.yaml
 RUN cargo build --release
 
-FROM rust:1-bookworm AS runtime
+FROM alpine:latest AS runtime
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libssl3 sqlite3 openssl \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk add --no-cache bash ca-certificates libgcc libssl3 sqlite openssl
 
 WORKDIR /app
 
