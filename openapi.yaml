@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Party Hub API
   description: Management, invitation, guest, and notification API used by Party Hub and external clients.
-  version: 0.7.0-beta.1
+  version: 0.9.1
 servers:
   - url: /api
     description: Party Hub API
@@ -26,7 +26,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
     post:
       operationId: createParty
-      summary: Create a party with default values
+      summary: Create a private party with default values
+      description: >-
+        The new party is private by default. To enable public signup, update it
+        with public=true; the resulting public page URL is {site_origin}/{party_id}.
       security:
         - authToken: []
       responses:
@@ -166,6 +169,13 @@ paths:
     post:
       operationId: createPublicGuest
       summary: Register a guest for a public party
+      description: >-
+        Create a guest and invitation for a public party. The path parameter
+        is the party ID (not an invitation ID). A party's public signup page
+        is {site_origin}/{party_id}; this is the link shown by the management
+        frontend's Copy Public Link button. The party must have public=true.
+        The returned invitation_id can then be used with POST
+        /invitations/{invitation_id} to submit that guest's answers.
       requestBody:
         required: true
         content:
@@ -180,6 +190,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/PublicGuestCreated"
         "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
   /parties/{party_id}/secret-santa:
     parameters:
@@ -326,6 +340,10 @@ paths:
     get:
       operationId: getInvitation
       summary: Get invitation data and visible guest responses
+      description: >-
+        For a public party, the party ID also works in place of invitation_id
+        to load its anonymous public invitation view. The public page URL is
+        {site_origin}/{party_id}; registered guests use their invitation ID.
       responses:
         "200":
           description: Invitation
@@ -461,12 +479,19 @@ components:
     PartySummary:
       type: object
       properties:
-        id: {type: string}
+        id:
+          type: string
+          description: Party ID; for a public party, this is the final path segment of its public page URL.
         name: {type: string}
         date: {type: string}
         respond_until: {type: string}
         frozen: {type: boolean}
-        public: {type: boolean}
+        public:
+          type: boolean
+          description: >-
+            Whether the party has a public signup page. When true, visitors
+            can use {site_origin}/{id}; the ID is the party ID, not an
+            invitation ID.
         max_guests: {type: integer}
         has_rsvp_block: {type: boolean}
       required: [id, name, date, respond_until, frozen, public, max_guests, has_rsvp_block]
@@ -481,7 +506,9 @@ components:
               $ref: "#/components/schemas/InvitationTheme"
             invitation_blocks:
               type: array
-              items: {}
+              description: Ordered invitation blocks. The block IDs are the keys used to associate guest answers with a block.
+              items:
+                $ref: "#/components/schemas/InvitationBlock"
             guests:
               type: array
               items:
@@ -501,15 +528,52 @@ components:
       required: [id, salutation, first, last, name, organizer, invitation_id, selfcreated]
     PartyUpdate:
       type: object
+      description: >-
+        PUT replaces the party settings using the supplied values and defaults
+        for omitted fields: invitation_blocks becomes an empty array, date and
+        respond_until become empty strings, duration and max_guests become 0,
+        location becomes an empty string, and frozen and public become false.
+        max_guests 0 means unlimited. An omitted or null theme leaves the
+        existing theme unchanged. A non-empty changelog sends an update
+        notification to guests; omit it or send an empty string for a silent
+        update. name is required.
       properties:
         name: {type: string}
-        invitation_blocks: {type: [string, "null"]}
-        date: {type: [string, "null"]}
-        duration: {type: [number, "null"]}
-        location: {type: [string, "null"]}
-        respond_until: {type: [string, "null"]}
+        invitation_blocks:
+          type: [string, "null"]
+          description: >-
+            JSON-encoded array of invitation blocks (not a JSON array at this
+            property). Each block has an id, a template, and content. See
+            InvitationBlock for supported template values and content formats.
+            At most one block may use the attendance template. A null value is
+            treated like an omitted value and stores an empty array.
+          contentMediaType: application/json
+          contentSchema:
+            type: array
+            items:
+              $ref: "#/components/schemas/InvitationBlock"
+          example: '[{"id":"block_123","template":"h1","content":"Hello {{first}}"},{"id":"block_rsvp","template":"attendance","content":"{\"label\":\"Can you attend?\",\"public\":true,\"options\":[\"Yes\",\"Maybe\",\"No\"]}"}]'
+        date:
+          type: [string, "null"]
+          description: Party date/time as a local datetime string (for example 2026-12-13T19:30); empty string means unset.
+        duration:
+          type: [number, "null"]
+          description: Party duration in hours; 0 means no duration is set.
+        location:
+          type: [string, "null"]
+          description: Free-text location; empty string means unset.
+        respond_until:
+          type: [string, "null"]
+          description: >-
+            Local response deadline as a datetime string (or date); empty string
+            means there is no deadline. A date-only deadline is treated as the
+            end of that day.
         frozen: {type: [boolean, "null"]}
-        public: {type: [boolean, "null"]}
+        public:
+          type: [boolean, "null"]
+          description: >-
+            Set true to enable the public signup page at
+            {site_origin}/{party_id}; set false to make it private.
         max_guests: {type: [integer, "null"]}
         theme:
           anyOf:
@@ -519,17 +583,101 @@ components:
       required: [name]
     InvitationTheme:
       type: object
+      description: >-
+        Invitation appearance. kind must be colorwash, christmas, easter, or
+        birthday. Both color fields are required even for non-colorwash themes
+        and must be six-digit hexadecimal colors in #RRGGBB form. The default
+        theme is colorwash with color_a #667eea and color_b #764ba2. Only the
+        colorwash theme uses the supplied colors to determine its appearance.
       properties:
-        kind: {type: string}
-        color_a: {type: string}
-        color_b: {type: string}
+        kind:
+          type: string
+          enum: [colorwash, christmas, easter, birthday]
+          description: Theme kind; defaults to colorwash for a new party.
+        color_a:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: First theme color. Required even for preset themes.
+          default: "#667eea"
+        color_b:
+          type: string
+          pattern: "^#[0-9A-Fa-f]{6}$"
+          description: Second theme color. Required even for preset themes.
+          default: "#764ba2"
       required: [kind, color_a, color_b]
+    InvitationBlock:
+      type: object
+      description: >-
+        One ordered invitation block. id is a stable block identifier used as
+        the key for guest answers. content is plain text for h1, h2, h3, p, and
+        code blocks; for question blocks and appointment_heatmap it is itself
+        a JSON-encoded string. Question content uses {label, public}; single-
+        and multiple-choice questions may also have options (an array of
+        strings). attendance content uses {label, public, options}, where
+        options is exactly three strings (defaults: Yes, Maybe, No), and a
+        party may contain no more than one attendance block. appointment_heatmap
+        content uses {label, public, start, end, days}; start/end default to
+        08:00/18:00 and each day has a date and an unavailable array of time
+        interval strings such as "12:00-13:00". secret_santa is personalized
+        from the party's assignment; the frontend writes content as JSON
+        containing label "Secret Santa". calendar adds the party to a calendar
+        and ignores content. Question blocks and appointment_heatmap may be public
+        or private; appointment_heatmap defaults to public. Other block kinds
+        do not have a visibility setting.
+      properties:
+        id:
+          type: string
+          description: >-
+            Stable identifier for this block, used to associate answers with
+            it. Recommended for API clients; the management frontend generates
+            an identifier when loading a block that has none.
+        template:
+          type: string
+          enum:
+            - h1
+            - h2
+            - h3
+            - p
+            - code
+            - attendance
+            - secret_santa
+            - appointment_heatmap
+            - single_choice
+            - multiple_choice
+            - text_input
+            - number_input
+            - calendar
+          description: >-
+            Block kind: h1/h2/h3 are heading levels, p is a paragraph, code is
+            a code block, attendance is the RSVP question, secret_santa shows a
+            personalized assignment, appointment_heatmap collects time
+            availability, single_choice and multiple_choice are choice
+            questions, text_input and number_input are free-form questions, and
+            calendar adds the event to a calendar. Only one attendance block is
+            allowed per party.
+        content:
+          type: string
+          description: >-
+            Plain text for h1, h2, h3, p, and code. For single_choice,
+            multiple_choice, text_input, number_input, attendance, and
+            appointment_heatmap, this is a JSON-encoded configuration string,
+            not an object. Question configuration has label and public fields;
+            choice blocks may include options. Attendance configuration has
+            exactly three options. Heatmap configuration has label, public,
+            start, end, and days[{date, unavailable}]. secret_santa content is
+            written by the frontend as JSON with label "Secret Santa";
+            calendar content is unused.
+      required: [template, content]
     PartyCreated:
       type: object
       properties:
         status: {type: string}
         message: {type: string}
-        party_id: {type: string}
+        party_id:
+          type: string
+          description: >-
+            ID of the new party. After setting public=true, share the URL
+            {site_origin}/{party_id}; no invitation ID is needed for this link.
       required: [status, message, party_id]
     PartyResponse:
       type: object
