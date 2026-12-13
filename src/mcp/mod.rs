@@ -307,9 +307,9 @@ fn proxy_api_request(
 #[tool_router]
 impl PartyHubServer {
     #[tool(
-        description = "Call a documented Party Hub API operation. Provide method and path from get_api_documentation. If the operation has a request schema, supply body as a JSON value that matches that schema; do not send a string containing JSON."
+        description = "Call a documented Party Hub API operation. Provide method and path from party_hub_get_documentation. If the operation has a request schema, supply body as a JSON value that matches that schema; do not send a string containing JSON."
     )]
-    async fn api_request(
+    async fn party_hub_call_api(
         &self,
         Parameters(request): Parameters<ApiRequest>,
         context: RequestContext<RoleServer>,
@@ -320,7 +320,7 @@ impl PartyHubServer {
     #[tool(
         description = "Read the Party Hub OpenAPI document to discover supported API routes, methods, request schemas, and descriptions."
     )]
-    fn get_api_documentation(&self) -> Result<CallToolResult, McpError> {
+    fn party_hub_get_documentation(&self) -> Result<CallToolResult, McpError> {
         Ok(CallToolResult::success(vec![ContentBlock::text(
             API_DOCUMENTATION,
         )]))
@@ -335,7 +335,7 @@ impl ServerHandler for PartyHubServer {
                 "party-hub",
                 env!("CARGO_PKG_VERSION"),
             ))
-            .with_instructions("Every request to this MCP server requires a valid Party Hub author secret in the authorization header. Use api_request for documented API operations and provide request schemas as JSON values. Call get_api_documentation to discover methods, paths, and schemas.")
+            .with_instructions("Every request to this MCP server requires a valid Party Hub author secret in the authorization header. Use party_hub_call_api for documented API operations and provide request schemas as JSON values. Call party_hub_get_documentation to discover methods, paths, and schemas.")
     }
 }
 

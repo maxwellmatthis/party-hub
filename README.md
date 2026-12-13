@@ -164,7 +164,7 @@ the corresponding `*_VAPID_KEY_PATH` variable is used to load the key from a fil
   - => **Also see [Email Notification Setup](#email-notifications-setup-optional) below for more options.
 - **`MCP_ENABLED`**: Set to `true` to enable the MCP Streamable HTTP endpoint at `/mcp` (default: `false`).
   - Every MCP request requires a valid author token in the `Authorization` header using the `Bearer` scheme. Cookies and invitation or guest IDs are not accepted as MCP credentials.
-  - `api_request` proxies the API operations in the OpenAPI document; `get_api_documentation` lists their routes, methods, and schemas. MCP checks the author token, while the existing API handlers continue to enforce authorization for each operation.
+  - `party_hub_call_api` proxies the API operations in the OpenAPI document; `party_hub_get_documentation` lists their routes, methods, and schemas. MCP checks the author token, while the existing API handlers continue to enforce authorization for each operation.
   - `GET /mcp/health` returns `{"status":"healthy"}` without authentication for health checks.
 
 ### Connecting an MCP Client
@@ -186,7 +186,7 @@ Configure your MCP client to connect to `https://<your-party-hub-host>/mcp` usin
 
 Replace `<TOKEN_SCHEME>` with `Bearer` and `<AUTHOR_TOKEN>` with a valid Party Hub author token.
 
-Once connected, call `get_api_documentation` to discover the current API. For `api_request`, provide request bodies as JSON values (objects, arrays, numbers, booleans, or strings) matching the documented schema—not as a string containing serialized JSON. For example, updating a party with a complete invitation configuration:
+Once connected, call `party_hub_get_documentation` to discover the current API. For `party_hub_call_api`, provide request bodies as JSON values (objects, arrays, numbers, booleans, or strings) matching the documented schema—not as a string containing serialized JSON. For example, updating a party with a complete invitation configuration:
 
 ```json
 {
