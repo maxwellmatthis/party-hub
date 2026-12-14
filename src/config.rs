@@ -42,7 +42,7 @@ impl AppConfig {
         let admin_token = env_value("ADMIN_TOKEN").unwrap_or_else(|| {
             let token = crate::admin::create_author_secret();
             println!(
-                "WARNING: ADMIN_TOKEN is not set. A temporary admin token was generated: {token}.\n         To set up a new author, go to {base_url}/admin\n         This token will change when the server restarts. Set ADMIN_TOKEN to make it permanent."
+                "WARNING: ADMIN_TOKEN is not set. A temporary admin token was generated: {token}.\n         To set up a new author, go to {base_url}/admin (with {token})\n         This token will change when the server restarts. Set ADMIN_TOKEN to a new long random string of characters to make it permanent and prevent access using stolen log files."
             );
             token
         });

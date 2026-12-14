@@ -1,0 +1,21 @@
+[project]
+name = "party-hub"
+
+[apps."."]
+name = "party-hub"
+ports = [8080]
+databases = ["sqlite"]
+
+[apps.".".env]
+ENV = "prod"
+PORT = "8080"
+SQLITE_DB_PATH = "/data/party.db"
+WEB_ASSETS_PATH = "/app"
+MCP_ENABLED = "false"
+ADMIN_TOKEN = { secret = true }
+PUBLIC_VAPID_KEY = { secret = true }
+PRIVATE_VAPID_KEY = { secret = true }
+
+# Set BASE_URL to the real public URL before deploying; invitation links use it.
+# Optional email settings: MAIL_SENDTYPE, SMTP_SERVER, SMTP_USERNAME,
+# SMTP_PASSWORD, and SMTP_FROM.

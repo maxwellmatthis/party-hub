@@ -2501,7 +2501,7 @@ dependencies = [
 
 [[package]]
 name = "party-hub"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "actix-files",
  "actix-web",
