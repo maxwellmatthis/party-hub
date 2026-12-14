@@ -28,18 +28,21 @@ pub enum MailSendType {
 
 impl AppConfig {
     pub fn from_env() -> Self {
+        let env_mode = env::var("ENV").ok();
         let web_assets_path = env::var("WEB_ASSETS_PATH").unwrap_or(String::from("."));
         let sqlite_db_path = env::var("SQLITE_DB_PATH").unwrap_or(String::from("party.db"));
-        let base_url = env::var("BASE_URL").unwrap_or_else(|_| "http://localhost:8080".to_string());
+        let safe_default_base_url = if env_mode.as_ref().is_some_and(|m| m == "DEV") {
+            "http://localhost:8080".to_string()
+        } else {
+            "<base-url-here>".to_string()
+        };
+        let base_url = env::var("BASE_URL").unwrap_or(safe_default_base_url);
         let public_vapid_key = load_vapid_key("PUBLIC_VAPID_KEY", "PUBLIC_VAPID_KEY_PATH");
         let private_vapid_key = load_vapid_key("PRIVATE_VAPID_KEY", "PRIVATE_VAPID_KEY_PATH");
         let admin_token = env::var("ADMIN_TOKEN").unwrap_or_else(|_| {
             let token = crate::admin::create_author_secret();
             println!(
-                "WARNING: ADMIN_TOKEN is not set. A temporary admin token was generated: {token}"
-            );
-            println!(
-                "         This token will change when the server restarts. Set ADMIN_TOKEN to make it permanent."
+                "WARNING: ADMIN_TOKEN is not set. A temporary admin token was generated: {token}.\n         To set up a new author, go to {base_url}/admin\n         This token will change when the server restarts. Set ADMIN_TOKEN to make it permanent."
             );
             token
         });
@@ -62,7 +65,6 @@ impl AppConfig {
             .parse::<u16>()
             .unwrap_or(8080);
 
-        let env_mode = env::var("ENV").ok();
         let mcp_enabled = env::var("MCP_ENABLED").is_ok_and(|value| parse_mcp_enabled(&value));
 
         Self {
@@ -120,10 +122,13 @@ fn parse_mcp_enabled(value: &str) -> bool {
 
 fn load_vapid_key(key_env: &str, path_env: &str) -> String {
     let key = env::var(key_env).ok().or_else(|| {
-        env::var(path_env).ok().map(|path| {
-            std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("Failed to read VAPID key from {path}: {error}"))
-        })
+        env::var(path_env)
+            .ok()
+            .filter(|path| !path.trim().is_empty())
+            .map(|path| {
+                std::fs::read_to_string(&path)
+                    .unwrap_or_else(|error| panic!("Failed to read VAPID key from {path}: {error}"))
+            })
     });
 
     match key.map(|key| key.trim().to_string()) {
