@@ -252,6 +252,7 @@ class InvitationView {
             days.forEach(day => {
                 const slot = `${day.date}T${this.minutesToTime(minutes)}`;
                 const cell = document.createElement('td');
+                cell.dataset.date = day.date;
                 const button = document.createElement('button');
                 button.type = 'button';
                 button.className = 'appointment-heatmap-cell';

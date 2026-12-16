@@ -372,6 +372,61 @@ template#error p {
         width: 100%;
         padding: 16px;
     }
+
+    .appointment-heatmap-scroll {
+        overflow-x: visible;
+    }
+
+    .appointment-heatmap,
+    .appointment-heatmap.wide {
+        width: 100%;
+        min-width: 0;
+        table-layout: auto;
+    }
+
+    .appointment-heatmap thead {
+        display: none;
+    }
+
+    .appointment-heatmap tbody,
+    .appointment-heatmap tbody tr {
+        display: block;
+    }
+
+    .appointment-heatmap tbody tr {
+        padding: 8px;
+        border-bottom: 1px solid #e1e5e9;
+    }
+
+    .appointment-heatmap tbody th {
+        display: block;
+        width: auto;
+        padding: 2px 0 6px;
+        text-align: left;
+    }
+
+    .appointment-heatmap tbody td {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 4px 0;
+    }
+
+    .appointment-heatmap tbody td::before {
+        content: attr(data-date);
+        flex: 1;
+        text-align: left;
+        color: #555;
+        font-size: 0.9em;
+    }
+
+    .appointment-heatmap-cell {
+        flex: 0 0 40px;
+        width: 40px;
+        min-height: 32px;
+        padding: 0;
+        border-radius: 4px;
+    }
 }
 
 /* Calendar block styling */
